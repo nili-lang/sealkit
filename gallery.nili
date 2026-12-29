@@ -208,7 +208,6 @@ func pickers(ui: &mut sealkit.Ui, a: &mut App) {
     }
 }
 
-
 func rows(ui: &mut sealkit.Ui, a: &mut App) {
     columns = Vec.from([sealkit.column("Name", 180, grow: true), sealkit.column("Size", 100, sealkit.Align.End), sealkit.column("Kind", 110)]);
     count = len(a.files);

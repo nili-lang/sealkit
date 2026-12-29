@@ -808,3 +808,37 @@ func test_letters() {
     assert(edit.word_after("ab  çd e", 0) == 4 && edit.word_before("ab  çd", 7) == 4);
     assert(edit.word_after("a.b", 0) == 1 && edit.after("é", 0) == 2 && edit.before("ab\ncd", 3) == 2);
 }
+
+func test_escape_closes_a_menu() {
+    mut ui = sealkit.headless();
+    mut s = new();
+    run(&mut ui, &mut s, menus);
+    ui.click("File");
+    run(&mut ui, &mut s, menus);
+    assert(ui.find("New").is_some());
+    ui.press("escape");
+    run(&mut ui, &mut s, menus);
+    assert(ui.find("New").is_none());
+}
+
+func placed(ui: &mut sealkit.Ui, s: &mut S) {
+    ui.column();
+    ui.button("Before");
+    ui.next_is(focus: s.on);
+    s.on = false;
+    ui.field("Name", &mut s.text);
+    ui.end();
+}
+
+func test_focus_on_the_next() {
+    mut ui = sealkit.headless();
+    mut s = new();
+    run(&mut ui, &mut s, placed);
+    assert(!ui.has_focus("Name"));
+    s.on = true;
+    run(&mut ui, &mut s, placed);
+    assert(ui.has_focus("Name"));
+    ui.type_text("Nili");
+    run(&mut ui, &mut s, placed);
+    assert(s.text == "Nili");
+}

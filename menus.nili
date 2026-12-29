@@ -64,7 +64,7 @@ impl Menus for base.Ui {
             self.again = 2;
         }
         n.see = 0.35 + 0.65 * self.slide(id, 1.0, 26.0);
-        top = len(self.popups) > 0 && self.popups[len(self.popups) - 1].id == id;
+        top = self.is_top(id);
         i = self.open_popup(n);
         self.say(i, access.info(role, name));
         if top {
@@ -140,7 +140,7 @@ impl Menus for base.Ui {
             return false;
         }
         self.panel(panel, base.Node { anchor: i, pad_x: 5.0, pad_y: 5.0, min_w: 190.0 }, access.Role.Menu, name);
-        if self.popups[len(self.popups) - 1].id == panel {
+        if self.is_top(panel) {
             if self.take_key(sdl.SDLK_RIGHT) {
                 self.state(bar).whole = place + 2;
                 self.again = 2;
@@ -379,7 +379,7 @@ impl Menus for base.Ui {
         }
         self.end();
         // the keyboard starts at the first thing in it, not at the cross
-        if self.spot_of.contains(id) && !self.focus_inside(self.nodes[i].depth) && (self.popups[len(self.popups) - 1].id == id) {
+        if self.spot_of.contains(id) && !self.focus_inside(self.nodes[i].depth) && self.is_top(id) {
             self.step_focus(false);
             self.step_focus(false);
             self.show_focus = false;

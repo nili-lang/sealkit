@@ -95,6 +95,13 @@ impl Fields for base.Ui {
         wrap = how.many && how.wrap;
         high = math.ceil(self.lay("Ag", size, 400, face).h);
 
+        // coming in with the keyboard takes all of a line, so that typing writes over it
+        fresh = d.focus && self.state(inner).whole == 0;
+        self.state(inner).whole = if d.focus { 1 } else { 0 };
+        if fresh && !how.many && self.active != id && self.right != id {
+            n = len(*text);
+            self.edits[id].select(0, n);
+        }
         mut entered = false;
         if d.focus && !off {
             entered = self.write_keys(id, inner, text, &how, room, high, show);

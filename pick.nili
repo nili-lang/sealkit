@@ -24,14 +24,6 @@ pub func today() -> Date {
     return Date { year: t.year, month: t.month, day: t.day };
 }
 
-pub func days_in(year: int, month: int) -> int {
-    return match month {
-        4 | 6 | 9 | 11 => 30,
-        2 => if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 },
-        _ => 31,
-    };
-}
-
 // 0 is monday
 pub func weekday(year: int, month: int, day: int) -> int {
     y = if month < 3 { year - 1 } else { year };
@@ -54,10 +46,10 @@ impl Date {
                 m = 12;
                 y -= 1;
             }
-            d += days_in(y, m);
+            d += time.days_in(y, m);
         }
-        while d > days_in(y, m) {
-            d -= days_in(y, m);
+        while d > time.days_in(y, m) {
+            d -= time.days_in(y, m);
             m += 1;
             if m > 12 {
                 m = 1;
@@ -71,7 +63,7 @@ impl Date {
         k = self.year * 12 + self.month - 1 + n;
         y = k / 12;
         m = k % 12 + 1;
-        return Date { year: y, month: m, day: min(self.day, days_in(y, m)) };
+        return Date { year: y, month: m, day: min(self.day, time.days_in(y, m)) };
     }
 }
 
@@ -282,7 +274,7 @@ impl Picks for base.Ui {
                 self.space(30);
             }
             now = today();
-            for day in 1..=days_in(y, m) {
+            for day in 1..=time.days_in(y, m) {
                 one = fonts.hash_int(panel, shown_month * 100 + day);
                 e = self.did(one);
                 on = value.year == y && value.month == m && value.day == day;

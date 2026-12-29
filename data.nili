@@ -131,8 +131,8 @@ impl Data for base.Ui {
                     break;
                 }
                 to = if self.take_key(sdl.SDLK_DOWN, shift) { if len(*picked) == 0 { at } else { at + 1 } } else if self.take_key(sdl.SDLK_UP, shift) { at - 1 }
-                    else if self.take_key(sdl.SDLK_HOME, shift) { 0 } else if self.take_key(sdl.SDLK_END, shift) { count - 1 }
-                    else if self.take_key(sdl.SDLK_PAGEDOWN, shift) { at + page } else if self.take_key(sdl.SDLK_PAGEUP, shift) { at - page } else { -1000 };
+                else if self.take_key(sdl.SDLK_HOME, shift) { 0 } else if self.take_key(sdl.SDLK_END, shift) { count - 1 }
+                else if self.take_key(sdl.SDLK_PAGEDOWN, shift) { at + page } else if self.take_key(sdl.SDLK_PAGEUP, shift) { at - page } else { -1000 };
                 if to == -1000 {
                     continue;
                 }

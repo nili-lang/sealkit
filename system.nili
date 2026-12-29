@@ -232,6 +232,19 @@ impl System for base.Ui {
         self.again = 2;
     }
 
+    // where a program keeps its files, a folder of its own that is there, with a / at the end
+    func data_folder(&self, app: str) -> String {
+        ikwid {
+            p = sdl.SDL_GetPrefPath("", app);
+            if uint(p) == 0 {
+                return String.new();
+            }
+            out = from_c(p);
+            sdl.SDL_free(p);
+            return out;
+        }
+    }
+
     // ---- questions the system asks
 
     // the answer comes in a later frame, ask ui.chosen() with the same name. kinds are like "Pictures: png jpg"

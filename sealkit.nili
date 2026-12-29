@@ -1,4 +1,4 @@
-// a user interface that is written down again for every frame. see README.md and demo.nili
+// a user interface that is written down again for every frame. see README.md and gallery.nili
 import access;
 import base;
 import charts;

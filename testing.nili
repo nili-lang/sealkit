@@ -210,6 +210,13 @@ impl Testing for base.Ui {
 
     // what the last frame looked like, as a png
     func picture_to(mut self, file: str, surface: int = 0) -> Result[int, String] {
+        if self.painted == surface {
+            // painted again without showing it, what was shown can't be read anymore
+            real = self.headless;
+            self.headless = true;
+            self.show(surface);
+            self.headless = real;
+        }
         ikwid {
             s = sdl.SDL_RenderReadPixels(self.surfaces[surface].renderer, ptr_from(0));
             if uint(s) == 0 {
