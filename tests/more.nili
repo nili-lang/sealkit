@@ -225,6 +225,7 @@ func test_time() {
     go(&mut ui, &mut m);
     ui.click("Alarm");
     go(&mut ui, &mut m);
+    assert(ui.find("23:").unwrap().h > 20.0 && ui.find(":55").unwrap().h > 20.0);
     ui.click(":30");
     go(&mut ui, &mut m);
     assert(m.clock.text() == "23:30" && ui.find(":30").is_none());

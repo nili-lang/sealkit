@@ -1,0 +1,50 @@
+// long work on another thread while the window stays awake.   nili run examples/work.nili
+import sealkit;
+import std.thread;
+import std.time;
+
+struct Job {
+    waker: sealkit.Waker,
+    news: thread.Sender[int],
+}
+
+// counts fish, and says how far it is
+func count_fish(job: Job) -> int {
+    for part in 1..=100 {
+        time.sleep(30);
+        if !job.news.send(part) {
+            break;
+        }
+        // the window sleeps while nothing happens, so it has to hear about it
+        job.waker.wake();
+    }
+    return 0;
+}
+
+func main() {
+    mut ui = sealkit.open("Work", 380, 170);
+    mut news: Option[thread.Receiver[int]] = None;
+    mut done = 0;
+    while ui.frame() {
+        if let Some(n) = &news {
+            while let Some(part) = n.try_receive() {
+                done = part;
+            }
+        }
+        if done == 100 && news.is_some() {
+            news = None;
+            ui.toast("All of them are counted", sealkit.Tone.Good);
+        }
+        ui.column(pad: 20, gap: 14);
+        ui.label(if news.is_some() { "Counting the fish" } else { "The fish are not counted yet" }, weight: 600);
+        ui.progress("Fish", float(done) / 100.0);
+        ui.next_is(disabled: news.is_some());
+        if ui.button("Count them", kind: sealkit.Kind.Primary) {
+            let (send, receive): (thread.Sender[int], thread.Receiver[int]) = thread.channel();
+            thread.spawn(Job { waker: ui.waker(), news: send }, count_fish);
+            news = Some(receive);
+            done = 0;
+        }
+        ui.end();
+    }
+}

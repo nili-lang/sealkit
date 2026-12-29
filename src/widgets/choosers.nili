@@ -85,7 +85,11 @@ impl Choosers for base.Ui {
                     self.words_node(self.words_of(two(n), if on { 600 } else { 400 }, if on { t.on_accent } else { t.text }), base.Node {});
                     self.end();
                     if on && !self.spot_of.contains(one) {
-                        self.reveal = one;
+                        // it opens with what is picked in the middle
+                        y = max(0.0, float(k - 3) * (t.control - 6.0 + 2.0));
+                        s = self.state(self.nodes[self.top()].id);
+                        s.want_y = y;
+                        s.scroll_y = y;
                     }
                     if e.clicked && part == 0 {
                         value.hour = n;
