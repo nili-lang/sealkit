@@ -1,0 +1,2508 @@
+// the window, what is in it, and what the person does with it. widgets are built on this in the other files
+//
+// a program says what is in the window again for every frame. that makes a list of nodes, which gets its places at the
+// end of the frame. what was clicked is found with the places of the frame before
+import access;
+import draw;
+import edit;
+import fonts;
+import icons;
+import sdl;
+import std.math;
+import theme;
+
+pub enum Align {
+    Start,
+    Center,
+    End,
+    // main axis only: the room that is left goes between the items
+    Between,
+}
+
+pub enum Look {
+    Plain,
+    Panel,
+    Card,
+    Sunken,
+    Accent,
+}
+
+pub enum Dir {
+    Row,
+    Column,
+    Stack,
+    Grid,
+}
+
+// a place on a node: a part of its size and points on top
+pub struct Span {
+    part: float,
+    more: float,
+}
+
+pub func px(x: float) -> Span {
+    return Span { part: 0.0, more: x };
+}
+
+pub func part(p: float, more: float = 0.0) -> Span {
+    return Span { part: p, more };
+}
+
+pub enum Shape {
+    Box(Span, Span, Span, Span, float, draw.Color),
+    Edge(Span, Span, Span, Span, float, float, draw.Color),
+    Line(Vec[draw.Point], float, draw.Color, bool),
+    Fill(Vec[draw.Point], draw.Color),
+    Arc(float, float, float, float, float, float, draw.Color),
+    Ring(float, float, float, float, float, float, draw.Color),
+    Text(fonts.Laid, Span, Span, draw.Color),
+    Icon(icons.Icon, Span, Span, float, draw.Color),
+    Image(*sdl.SDL_Texture, float, draw.Color),
+    Blend(Span, Span, Span, Span, draw.Color, draw.Color, draw.Color, draw.Color),
+}
+
+pub struct Drawn {
+    shape: Shape,
+    next: int,
+}
+
+// a text that is a node of its own, with room to break or to be cut
+pub struct Words {
+    text: String,
+    size: float,
+    weight: int,
+    face: fonts.Face,
+    color: draw.Color,
+    wrap: bool,
+    side: int,
+}
+
+pub struct Node {
+    id: uint = 0,
+    parent: int = -1,
+    first: int = -1,
+    last: int = -1,
+    next: int = -1,
+    dir: Dir = Dir.Column,
+    columns: int = 1,
+    gap: float = 0.0,
+    pad_x: float = 0.0,
+    pad_y: float = 0.0,
+    align_: Align = Align.Start,
+    justify: Align = Align.Start,
+    wrap: bool = false,
+    // the size it asks for, below 0 when it is as big as what is in it
+    fix_w: float = -1.0,
+    fix_h: float = -1.0,
+    min_w: float = 0.0,
+    max_w: float = 1000000000000.0,
+    min_h: float = 0.0,
+    max_h: float = 1000000000000.0,
+    // takes a part of what is left along its parent, and all of what is across
+    grow: float = 0.0,
+    fill: bool = false,
+    scroll_x: bool = false,
+    scroll_y: bool = false,
+    clip: bool = false,
+    no_bar: bool = false,
+    // on top, but the mouse goes through
+    passes: bool = false,
+    // a second widget on the right edge, for the width of a column
+    grip: uint = 0,
+    // how it is painted
+    back: draw.Color = draw.Color {},
+    edge: draw.Color = draw.Color {},
+    radius: float = 0.0,
+    shadow: float = 0.0,
+    ring: bool = false,
+    see: float = 1.0,
+    words: int = -1,
+    drawn: int = -1,
+    drawn_last: int = -1,
+    // what a mouse and a keyboard can do with it
+    hit: bool = false,
+    cover: bool = false,
+    focusable: bool = false,
+    press: bool = false,
+    takes_tab: bool = false,
+    takes_enter: bool = false,
+    said: int = -1,
+    depth: int = 0,
+    surface: int = 0,
+    // a popup stays next to another node, or at a point
+    popup: bool = false,
+    anchor: int = -1,
+    at_x: float = 0.0,
+    at_y: float = 0.0,
+    side: int = 0,
+    match_width: bool = false,
+    // a dialog: in the middle, with everything behind it dark and out of reach
+    modal: bool = false,
+    // worked out
+    fit_w: float = 0.0,
+    low_w: float = 0.0,
+    fit_h: float = 0.0,
+    low_h: float = 0.0,
+    x: float = 0.0,
+    y: float = 0.0,
+    w: float = 0.0,
+    h: float = 0.0,
+    inner_w: float = 0.0,
+    inner_h: float = 0.0,
+}
+
+// a node of the frame that is on the screen
+pub struct Spot {
+    id: uint,
+    rect: draw.Rect,
+    seen: draw.Rect,
+    surface: int,
+    depth: int,
+    hit: bool,
+    cover: bool,
+    focusable: bool,
+    press: bool,
+    takes_tab: bool,
+    takes_enter: bool,
+    scroll_x: bool,
+    scroll_y: bool,
+    inner_w: float,
+    inner_h: float,
+    parent: int,
+    said: int,
+}
+
+pub struct Key {
+    code: u32,
+    shift: bool = false,
+    // cmd on a mac
+    ctrl: bool = false,
+    alt: bool = false,
+    // the other one of ctrl and cmd
+    meta: bool = false,
+}
+
+pub enum Input {
+    Move(float, float),
+    Down(int, int),
+    Up(int),
+    Wheel(float, float),
+    Key(Key),
+    Text(String),
+    Compose(String, int),
+    File(String),
+    Dropped(String),
+    Leave,
+    Focus(bool),
+    Resize,
+    Close,
+    Theme,
+}
+
+pub enum Typed {
+    Key(Key),
+    Text(String),
+}
+
+// what a widget keeps from one frame to the next
+pub struct State {
+    scroll_x: float = 0.0,
+    scroll_y: float = 0.0,
+    want_x: float = 0.0,
+    want_y: float = 0.0,
+    open: bool = false,
+    number: float = 0.0,
+    whole: int = 0,
+    text: String,
+    seen: int = 0,
+}
+
+pub struct Slide {
+    value: float,
+    seen: int,
+}
+
+pub struct Surface {
+    id: uint,
+    window: *sdl.SDL_Window,
+    renderer: *sdl.SDL_Renderer,
+    engine: *sdl.TTF_TextEngine,
+    number: u32,
+    w: float = 0.0,
+    h: float = 0.0,
+    scale: float = 1.0,
+    density: float = 1.0,
+    root: int = -1,
+    used: bool = true,
+    focused: bool = true,
+    close: bool = false,
+    adapter: access.Adapter = access.Adapter {},
+    title: String,
+    // drawn this many times bigger and then made smaller. without a graphics card the edges are rough otherwise
+    fine: float = 1.0,
+    target: *sdl.SDL_Texture = ptr_from(0),
+    target_w: int = 0,
+    target_h: int = 0,
+}
+
+pub struct Popup {
+    id: uint,
+    // the widget that opened it, a click on that closes it once
+    owner: uint,
+}
+
+pub struct Toast {
+    text: String,
+    until: int,
+    kind: int,
+}
+
+pub struct Picture {
+    texture: *sdl.SDL_Texture,
+    w: float,
+    h: float,
+}
+
+// what the next widget gets on top of what it is
+pub struct Extra {
+    tip: String,
+    name: String,
+    key: String,
+    disabled: bool = false,
+    width: float = -1.0,
+    height: float = -1.0,
+    grow: float = -1.0,
+}
+
+// a list or a table that is open right now
+pub struct Rows {
+    id: uint,
+    count: int,
+    high: float,
+    first: int,
+    last: int,
+    picked: Vec[int],
+    widths: Vec[float],
+    sides: Vec[Align],
+    column: int = 0,
+}
+
+pub struct TreeRow {
+    id: uint,
+    path: String,
+    branch: bool,
+    open: bool,
+    level: int,
+}
+
+pub struct Tree {
+    id: uint,
+    path: Vec[String],
+    picked: String,
+    rows: Vec[TreeRow],
+}
+
+pub struct TrayNow {
+    raw: uint = 0,
+    items: String,
+    entries: Map[String, uint],
+}
+
+pub struct Ui {
+    theme: theme.Theme,
+    follow: bool = true,
+    zoom: float = 1.0,
+    // the words sealkit has itself, for a program in another language
+    words: Words_,
+    fonts: fonts.Fonts,
+    surfaces: Vec[Surface],
+    here: int = 0,
+    painter: draw.Painter,
+    access: access.Access,
+    event: u32 = 0,
+    headless: bool = false,
+    mac: bool = false,
+
+    nodes: Vec[Node],
+    drawn: Vec[Drawn],
+    texts: Vec[Words],
+    said: Vec[access.Info],
+    stack: Vec[int],
+    twice: Map[uint, int],
+    next: Extra,
+    last: int = -1,
+    pen: int = -1,
+    enter: bool = false,
+    // the clipboard of a window for tests, so they don't touch the real one
+    clip: String,
+    rows: Vec[Rows],
+    // the row of the last list that was opened with enter or a double click
+    opened_row: int = -1,
+    sort_changed: bool = false,
+    trees: Vec[Tree],
+    tree_rows: Map[uint, Vec[TreeRow]],
+    // what file dialogs and the tray said, each one with a name in front
+    answers: Vec[String],
+    tray_now: TrayNow,
+    icon_file: String,
+    // shift and ctrl in a window for tests
+    held_shift: bool = false,
+    held_ctrl: bool = false,
+
+    spots: Vec[Spot],
+    spot_of: Map[uint, int],
+    told: Vec[access.Info],
+
+    states: Map[uint, State],
+    edits: Map[uint, edit.Edit],
+    slides: Map[uint, Slide],
+    pictures: Map[String, Picture],
+    popups: Vec[Popup],
+    just_closed: uint = 0,
+    toasts: Vec[Toast],
+    disabled: int = 0,
+
+    frame_count: int = 0,
+    building: bool = false,
+    over: bool = false,
+    stay: bool = false,
+    leaving: bool = false,
+    now: int = 0,
+    dt: float = 0.0,
+    again: int = 2,
+    wake_at: int = -1,
+
+    queue: Vec[Input],
+    typed: Vec[Typed],
+    composing: String,
+    compose_at: int = 0,
+    files: Vec[String],
+    dropped_text: Vec[String],
+    mouse_x: float = -1000.0,
+    mouse_y: float = -1000.0,
+    moved_x: float = 0.0,
+    moved_y: float = 0.0,
+    wheel: float = 0.0,
+    mouse_surface: int = 0,
+    held: bool = false,
+    pressed: bool = false,
+    released: bool = false,
+    clicks: int = 0,
+    press_x: float = 0.0,
+    press_y: float = 0.0,
+    hover: uint = 0,
+    hover_depth: int = 0,
+    active: uint = 0,
+    clicked: uint = 0,
+    right: uint = 0,
+    keyed: uint = 0,
+    acted: uint = 0,
+    act_code: int = -1,
+    act_text: String,
+    act_number: float = 0.0,
+    act_from: int = -1,
+    act_to: int = -1,
+    focus: uint = 0,
+    focus_surface: int = 0,
+    show_focus: bool = false,
+    want_focus: uint = 0,
+    reveal: uint = 0,
+    rested: int = 0,
+    rest_id: uint = 0,
+    bar: uint = 0,
+    bar_down: bool = true,
+    bar_grab: float = 0.0,
+    cursor: int = 0,
+    cursor_now: int = 0,
+    cursors: Vec[*sdl.SDL_Cursor],
+    drag: String,
+    drag_from: uint = 0,
+    dragging: bool = false,
+    drop_done: bool = false,
+    text_on: bool = false,
+    text_wanted: bool = false,
+}
+
+pub struct Words_ {
+    ok: String,
+    cancel: String,
+    yes: String,
+    no: String,
+    cut: String,
+    copy: String,
+    paste: String,
+    select_all: String,
+    undo_: String,
+    redo: String,
+    search: String,
+    nothing: String,
+    today: String,
+    close: String,
+    show: String,
+    hide: String,
+    months: Vec[String],
+    days: Vec[String],
+}
+
+func all(items: &Vec[str]) -> Vec[String] {
+    return items.map(func(s: &str) -> String { return String.from(*s); });
+}
+
+pub func english() -> Words_ {
+    return Words_ {
+        ok: String.from("OK"), cancel: String.from("Cancel"), yes: String.from("Yes"), no: String.from("No"),
+        cut: String.from("Cut"), copy: String.from("Copy"), paste: String.from("Paste"), select_all: String.from("Select all"),
+        undo_: String.from("Undo"), redo: String.from("Redo"), search: String.from("Search"), nothing: String.from("Nothing found"),
+        today: String.from("Today"), close: String.from("Close"), show: String.from("Show"), hide: String.from("Hide"),
+        months: all(&Vec.from(["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"])),
+        days: all(&Vec.from(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"])),
+    };
+}
+
+pub func turkish() -> Words_ {
+    return Words_ {
+        ok: String.from("Tamam"), cancel: String.from("Vazgeç"), yes: String.from("Evet"), no: String.from("Hayır"),
+        cut: String.from("Kes"), copy: String.from("Kopyala"), paste: String.from("Yapıştır"), select_all: String.from("Tümünü seç"),
+        undo_: String.from("Geri al"), redo: String.from("Yinele"), search: String.from("Ara"), nothing: String.from("Bir şey bulunamadı"),
+        today: String.from("Bugün"), close: String.from("Kapat"), show: String.from("Göster"), hide: String.from("Gizle"),
+        months: all(&Vec.from(["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"])),
+        days: all(&Vec.from(["Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz"])),
+    };
+}
+
+func plain_next() -> Extra {
+    return Extra { tip: String.new(), name: String.new(), key: String.new() };
+}
+
+ikwid func why() -> String {
+    return from_c(sdl.SDL_GetError());
+}
+
+pub func make(headless: bool) -> Ui {
+    ikwid {
+        if headless {
+            sdl.SDL_SetHint("SDL_VIDEO_DRIVER", "offscreen");
+        }
+        sdl.SDL_SetHint("SDL_MOUSE_FOCUS_CLICKTHROUGH", "1");
+        // where the keyboard shows its choices is told below, the text being written is drawn here
+        sdl.SDL_SetHint("SDL_IME_IMPLEMENTED_UI", "composition");
+        if !sdl.SDL_Init(sdl.SDL_INIT_VIDEO) {
+            panic(f"cannot open the screen: {why()}");
+        }
+        if !sdl.TTF_Init() {
+            panic(f"cannot start the text library: {why()}");
+        }
+        f = fonts.fonts();
+        system = f.system.clone();
+        reader = access.load(system);
+        dark = sdl.SDL_GetSystemTheme() == sdl.SDL_SYSTEM_THEME_DARK;
+        mut ui = Ui {
+            theme: if dark && !headless { theme.dark() } else { theme.light() },
+            words: english(),
+            fonts: f,
+            surfaces: Vec.new(),
+            painter: draw.painter(),
+            access: reader,
+            event: sdl.SDL_RegisterEvents(1),
+            headless: headless,
+            mac: system == "macOS",
+            nodes: Vec.new(),
+            drawn: Vec.new(),
+            texts: Vec.new(),
+            said: Vec.new(),
+            stack: Vec.new(),
+            twice: Map.new(),
+            next: plain_next(),
+            spots: Vec.new(),
+            spot_of: Map.new(),
+            told: Vec.new(),
+            states: Map.new(),
+            edits: Map.new(),
+            slides: Map.new(),
+            pictures: Map.new(),
+            popups: Vec.new(),
+            toasts: Vec.new(),
+            queue: Vec.new(),
+            typed: Vec.new(),
+            composing: String.new(),
+            files: Vec.new(),
+            dropped_text: Vec.new(),
+            act_text: String.new(),
+            clip: String.new(),
+            rows: Vec.new(),
+            trees: Vec.new(),
+            tree_rows: Map.new(),
+            answers: Vec.new(),
+            tray_now: TrayNow { items: String.new(), entries: Map.new() },
+            icon_file: String.new(),
+            cursors: Vec.new(),
+            drag: String.new(),
+        };
+        if !headless {
+            for i in 0..int(sdl.SDL_SYSTEM_CURSOR_COUNT) {
+                ui.cursors.push(sdl.SDL_CreateSystemCursor(i32(i)));
+            }
+        }
+        return ui;
+    }
+}
+
+struct Size {
+    fit: float,
+    low: float,
+    grow: float,
+    max: float,
+}
+
+// shares room along one axis: what grows gets a part of the rest, and when there is too little the ones that can
+// get smaller do
+func share(items: &Vec[Size], room: float) -> Vec[float] {
+    mut out: Vec[float] = Vec.new();
+    mut fixed = 0.0;
+    mut weight = 0.0;
+    for s in items {
+        out.push(s.fit);
+        if s.grow > 0.0 {
+            weight += s.grow;
+        } else {
+            fixed += s.fit;
+        }
+    }
+    if weight > 0.0 {
+        mut left = room - fixed;
+        mut done: Vec[bool] = Vec.new();
+        for s in items {
+            done.push(s.grow <= 0.0);
+        }
+        // whoever doesn't fit into its part takes what it needs, and the others share again
+        for _ in 0..len(items) + 1 {
+            mut stuck = false;
+            for i, s in items {
+                if done[i] {
+                    continue;
+                }
+                want = left * s.grow / weight;
+                held = want.clamp(s.low, max(s.low, s.max));
+                if held != want {
+                    out[i] = held;
+                    done[i] = true;
+                    left -= held;
+                    weight -= s.grow;
+                    stuck = true;
+                    break;
+                }
+                out[i] = want;
+            }
+            if !stuck || weight <= 0.0001 {
+                break;
+            }
+        }
+    }
+    mut sum = 0.0;
+    mut spare = 0.0;
+    for i, s in items {
+        sum += out[i];
+        spare += max(0.0, out[i] - s.low);
+    }
+    if sum > room + 0.01 && spare > 0.0 {
+        k = min(1.0, (sum - room) / spare);
+        for i, s in items {
+            out[i] -= max(0.0, out[i] - s.low) * k;
+        }
+    }
+    return out;
+}
+
+pub struct Did {
+    hover: bool = false,
+    down: bool = false,
+    clicked: bool = false,
+    double: bool = false,
+    right: bool = false,
+    focus: bool = false,
+}
+
+impl Ui {
+    // ---- windows
+
+    func add_window(mut self, id: uint, title: str, w: int, h: int) -> int {
+        ikwid {
+            flags = uint(sdl.SDL_WINDOW_RESIZABLE) | uint(sdl.SDL_WINDOW_HIGH_PIXEL_DENSITY) | uint(sdl.SDL_WINDOW_HIDDEN);
+            density = if self.headless { 1.0 } else { float(sdl.SDL_GetDisplayContentScale(sdl.SDL_GetPrimaryDisplay())) };
+            grow = if self.mac || density <= 0.0 { 1.0 } else { density };
+            window = sdl.SDL_CreateWindow(title, i32(int(float(w) * grow)), i32(int(float(h) * grow)), flags);
+            if uint(window) == 0 {
+                panic(f"cannot open a window: {why()}");
+            }
+            mut renderer: *sdl.SDL_Renderer = ptr_from(0);
+            if self.headless {
+                renderer = sdl.SDL_CreateRenderer(window, "software");
+            } else {
+                renderer = sdl.SDL_CreateRenderer(window, ptr_from(0));
+                sdl.SDL_SetRenderVSync(renderer, 1);
+            }
+            if uint(renderer) == 0 {
+                panic(f"cannot draw into a window: {why()}");
+            }
+            sdl.SDL_SetRenderDrawBlendMode(renderer, sdl.SDL_BLENDMODE_BLEND);
+            engine = sdl.TTF_CreateRendererTextEngine(renderer);
+            adapter = if self.headless { access.Adapter {} } else { self.access.listen(window, self.event) };
+            // the reader wants to be there before the window is seen
+            sdl.SDL_ShowWindow(window);
+            self.surfaces.push(Surface { id, window, renderer, engine, number: sdl.SDL_GetWindowID(window), adapter, title: String.from(title), fine: if from_c(sdl.SDL_GetRendererName(renderer)) == "software" { 2.0 } else { 1.0 } });
+        }
+        self.measure(len(self.surfaces) - 1);
+        return len(self.surfaces) - 1;
+    }
+
+    func measure(mut self, i: int) {
+        mut w: i32 = 0;
+        mut h: i32 = 0;
+        mut ww: i32 = 0;
+        mut wh: i32 = 0;
+        ikwid {
+            sdl.SDL_GetWindowSizeInPixels(self.surfaces[i].window, ptr_to(w), ptr_to(h));
+            sdl.SDL_GetWindowSize(self.surfaces[i].window, ptr_to(ww), ptr_to(wh));
+            display = float(sdl.SDL_GetWindowDisplayScale(self.surfaces[i].window));
+            fine = self.surfaces[i].fine;
+            s = (if display > 0.0 && !self.headless { display } else { 1.0 }) * self.zoom * fine;
+            self.surfaces[i].scale = s;
+            self.surfaces[i].density = (if int(ww) > 0 { float(int(w)) / float(int(ww)) } else { 1.0 }) * fine;
+            self.surfaces[i].w = float(int(w)) / s * fine;
+            self.surfaces[i].h = float(int(h)) / s * fine;
+        }
+    }
+
+    func drop_window(mut self, i: int) {
+        a = self.surfaces[i].adapter;
+        self.access.close(&a);
+        // the texts belong to the renderer that goes
+        self.fonts.forget();
+        ikwid {
+            sdl.TTF_DestroyRendererTextEngine(self.surfaces[i].engine);
+            mine = f"{self.surfaces[i].id} ";
+            for k in self.pictures.keys() {
+                if k.starts_with(mine) {
+                    sdl.SDL_DestroyTexture(self.pictures[k].texture);
+                    self.pictures.remove(k);
+                }
+            }
+            sdl.SDL_DestroyRenderer(self.surfaces[i].renderer);
+            sdl.SDL_DestroyWindow(self.surfaces[i].window);
+        }
+        self.surfaces.remove(i);
+        if self.mouse_surface >= len(self.surfaces) {
+            self.mouse_surface = 0;
+        }
+        if self.focus_surface >= len(self.surfaces) {
+            self.focus_surface = 0;
+        }
+    }
+
+    func surface_of(&self, number: u32) -> int {
+        for i, s in &self.surfaces {
+            if s.number == number {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    // ---- frames
+
+    // shows what was built and waits until there is something to do. false when the window was closed
+    func frame(mut self) -> bool {
+        if self.building {
+            self.finish();
+        }
+        if self.over {
+            return false;
+        }
+        self.wait();
+        self.begin();
+        return true;
+    }
+
+    func busy(mut self) {
+        self.again = max(self.again, 1);
+    }
+
+    // another frame this many ms from now, for clocks
+    func wake_in(mut self, ms: int) {
+        t = self.now + ms;
+        if self.wake_at < 0 || t < self.wake_at {
+            self.wake_at = t;
+        }
+    }
+
+    func wait(mut self) {
+        self.typed.clear();
+        self.files.clear();
+        self.dropped_text.clear();
+        self.moved_x = 0.0;
+        self.moved_y = 0.0;
+        self.pressed = false;
+        self.released = false;
+        self.clicked = 0;
+        self.right = 0;
+        self.keyed = 0;
+        self.acted = 0;
+        self.act_code = -1;
+        self.drop_done = false;
+        self.just_closed = 0;
+        mut stop = false;
+        while len(self.queue) > 0 && !stop {
+            e = self.queue.remove(0);
+            stop = self.take(e);
+            self.again = 2;
+        }
+        if self.headless {
+            self.now += 16;
+            self.dt = 0.016;
+            return;
+        }
+        ikwid {
+            mut e = sdl.SDL_Event { type_: 0 };
+            mut have = false;
+            if self.again > 0 || stop {
+                have = !stop && sdl.SDL_PollEvent(ptr_to(e));
+            } else if self.wake_at >= 0 {
+                have = sdl.SDL_WaitEventTimeout(ptr_to(e), i32(max(0, self.wake_at - self.now).clamp(0, 100000000)));
+            } else {
+                have = sdl.SDL_WaitEvent(ptr_to(e));
+            }
+            while have {
+                stop = self.event_in(ptr_to(e)) || stop;
+                have = !stop && sdl.SDL_PollEvent(ptr_to(e));
+            }
+            t = int(sdl.SDL_GetTicks());
+            // after a long wait nothing should jump to its end
+            self.dt = (float(t - self.now) / 1000.0).clamp(0.001, 0.05);
+            self.now = t;
+        }
+        if self.wake_at >= 0 && self.now >= self.wake_at {
+            self.wake_at = -1;
+        }
+    }
+
+    // from the system, true when the rest has to wait for the next frame
+    func event_in(mut self, p: *sdl.SDL_Event) -> bool {
+        ikwid {
+            e = p.read();
+            t = e.type_;
+            if t == self.event {
+                self.asked(&e);
+                return true;
+            }
+            // these come all the time and change nothing
+            if t == u32(sdl.SDL_EVENT_WINDOW_MOVED) {
+                i = self.surface_of(e.window.windowID);
+                a = self.surfaces[i].adapter;
+                w = self.surfaces[i].window;
+                self.access.window_moved(&a, w);
+                return false;
+            }
+            self.again = 2;
+            if t == u32(sdl.SDL_EVENT_QUIT) {
+                self.leaving = true;
+            } else if t == u32(sdl.SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                i = self.surface_of(e.window.windowID);
+                if i == 0 {
+                    self.leaving = true;
+                } else {
+                    self.surfaces[i].close = true;
+                }
+            } else if t == u32(sdl.SDL_EVENT_MOUSE_MOTION) {
+                self.mouse_surface = self.surface_of(e.motion.windowID);
+                s = self.surfaces[self.mouse_surface].density / self.surfaces[self.mouse_surface].scale;
+                return self.take(Input.Move(float(e.motion.x) * s, float(e.motion.y) * s));
+            } else if t == u32(sdl.SDL_EVENT_MOUSE_BUTTON_DOWN) || t == u32(sdl.SDL_EVENT_MOUSE_BUTTON_UP) {
+                self.mouse_surface = self.surface_of(e.button.windowID);
+                s = self.surfaces[self.mouse_surface].density / self.surfaces[self.mouse_surface].scale;
+                self.take(Input.Move(float(e.button.x) * s, float(e.button.y) * s));
+                if e.button.down {
+                    // so a drag goes on outside the window
+                    sdl.SDL_CaptureMouse(true);
+                    return self.take(Input.Down(int(e.button.button), int(e.button.clicks)));
+                }
+                sdl.SDL_CaptureMouse(false);
+                return self.take(Input.Up(int(e.button.button)));
+            } else if t == u32(sdl.SDL_EVENT_MOUSE_WHEEL) {
+                return self.take(Input.Wheel(0.0 - float(e.wheel.x) * 50.0, 0.0 - float(e.wheel.y) * 50.0));
+            } else if t == u32(sdl.SDL_EVENT_KEY_DOWN) {
+                m = u32(e.key.mod);
+                ctrl = m & sdl.SDL_KMOD_CTRL != 0;
+                gui = m & sdl.SDL_KMOD_GUI != 0;
+                return self.take(Input.Key(Key {
+                    code: e.key.key,
+                    shift: m & sdl.SDL_KMOD_SHIFT != 0,
+                    ctrl: if self.mac { gui } else { ctrl },
+                    // the right alt writes letters on many keyboards
+                    alt: m & sdl.SDL_KMOD_LALT != 0,
+                    meta: if self.mac { ctrl } else { gui },
+                }));
+            } else if t == u32(sdl.SDL_EVENT_TEXT_INPUT) {
+                return self.take(Input.Text(from_c(e.text.text)));
+            } else if t == u32(sdl.SDL_EVENT_TEXT_EDITING) {
+                return self.take(Input.Compose(from_c(e.edit.text), int(e.edit.start)));
+            } else if t == u32(sdl.SDL_EVENT_DROP_FILE) || t == u32(sdl.SDL_EVENT_DROP_TEXT) {
+                self.mouse_surface = self.surface_of(e.drop.windowID);
+                s = self.surfaces[self.mouse_surface].density / self.surfaces[self.mouse_surface].scale;
+                self.take(Input.Move(float(e.drop.x) * s, float(e.drop.y) * s));
+                text = from_c(e.drop.data);
+                return self.take(if t == u32(sdl.SDL_EVENT_DROP_FILE) { Input.File(text) } else { Input.Dropped(text) });
+            } else if t == u32(sdl.SDL_EVENT_WINDOW_MOUSE_LEAVE) {
+                return self.take(Input.Leave);
+            } else if t == u32(sdl.SDL_EVENT_WINDOW_FOCUS_GAINED) || t == u32(sdl.SDL_EVENT_WINDOW_FOCUS_LOST) {
+                self.focus_surface = self.surface_of(e.window.windowID);
+                return self.take(Input.Focus(t == u32(sdl.SDL_EVENT_WINDOW_FOCUS_GAINED)));
+            } else if t == u32(sdl.SDL_EVENT_SYSTEM_THEME_CHANGED) {
+                return self.take(Input.Theme);
+            } else if t >= u32(sdl.SDL_EVENT_WINDOW_FIRST) && t <= u32(sdl.SDL_EVENT_WINDOW_LAST) {
+                return self.take(Input.Resize);
+            }
+        }
+        return false;
+    }
+
+    // from a screen reader, or from a dialog of the system
+    func asked(mut self, e: &sdl.SDL_Event) {
+        self.again = 2;
+        ikwid {
+            code = int(e.user.code);
+            if code == 1000 {
+                // from a file dialog or the tray, see system.nili
+                p = e.user.data1;
+                self.answers.push(from_c(p));
+                sdl.SDL_free(p);
+                return;
+            }
+            if code < 0 {
+                return;
+            }
+            request: *access.Request = ptr_from(uint(e.user.data2));
+            self.acted = uint(e.user.data1);
+            self.act_code = code;
+            self.focus_surface = self.surface_of(e.user.windowID);
+            if request.data.has_value.read() {
+                data = request.data.value.read();
+                if data.tag == i32(1) {
+                    self.act_text = from_c(data.anon0.anon1.value);
+                } else if data.tag == i32(2) {
+                    self.act_number = data.anon0.anon2.numeric_value;
+                } else if data.tag == i32(7) {
+                    picked = data.anon0.anon7.set_text_selection;
+                    // a line is a node of its own, the number of its first letter is in its id
+                    self.act_from = self.run_start(picked.anchor.node) * 1000000 + int(picked.anchor.character_index);
+                    self.act_to = self.run_start(picked.focus.node) * 1000000 + int(picked.focus.character_index);
+                }
+            }
+            self.access.free_request(e.user.data2);
+            if code == access.CLICK {
+                self.clicked = self.acted;
+                self.clicks = 1;
+            } else if code == access.FOCUS {
+                self.set_focus(self.acted, true);
+            } else if code == access.INTO_VIEW {
+                self.reveal = self.acted;
+            }
+        }
+    }
+
+    func run_start(&self, id: uint) -> int {
+        return int(id % 1000000);
+    }
+
+    // one thing the person did. the frame ends after each press, so two quick ones are never mixed up
+    func take(mut self, e: Input) -> bool {
+        match e {
+            Input.Move(x, y) => {
+                self.moved_x += x - self.mouse_x;
+                self.moved_y += y - self.mouse_y;
+                self.mouse_x = x;
+                self.mouse_y = y;
+                self.find_hover();
+                if self.held && !self.dragging && len(self.drag) > 0 && abs(x - self.press_x) + abs(y - self.press_y) > 6.0 {
+                    self.dragging = true;
+                    self.active = 0;
+                }
+                self.move_bar();
+            }
+            Input.Down(button, clicks) => {
+                self.find_hover();
+                self.close_popups_above(self.hover_depth);
+                if button == 1 {
+                    self.held = true;
+                    self.pressed = true;
+                    self.clicks = clicks;
+                    self.press_x = self.mouse_x;
+                    self.press_y = self.mouse_y;
+                    // how the mouse came here is not a part of what it drags
+                    self.moved_x = 0.0;
+                    self.moved_y = 0.0;
+                    self.show_focus = false;
+                    if self.grab_bar() {
+                        self.active = 0;
+                        return true;
+                    }
+                    self.active = self.hover;
+                    mut found: uint = 0;
+                    if let Some(i) = self.spot_of.get(self.hover) {
+                        if self.spots[i].focusable {
+                            found = self.hover;
+                        }
+                    }
+                    self.focus = found;
+                    self.focus_surface = self.mouse_surface;
+                    return true;
+                } else if button == 3 {
+                    self.right = self.hover;
+                    self.press_x = self.mouse_x;
+                    self.press_y = self.mouse_y;
+                    if let Some(i) = self.spot_of.get(self.hover) {
+                        if self.spots[i].focusable {
+                            self.set_focus(self.hover, false);
+                        }
+                    }
+                    return true;
+                }
+            }
+            Input.Up(button) => {
+                if button != 1 {
+                    return false;
+                }
+                if self.held && abs(self.moved_x) + abs(self.moved_y) > 0.0 {
+                    // the widget sees the last bit of a drag first
+                    self.queue.insert(0, Input.Up(button));
+                    self.again = 2;
+                    return true;
+                }
+                self.find_hover();
+                self.held = false;
+                self.released = true;
+                self.bar = 0;
+                if self.active != 0 && self.active == self.hover {
+                    self.clicked = self.active;
+                }
+                self.drop_done = self.dragging;
+                return true;
+            }
+            Input.Wheel(x, y) => {
+                self.wheel += y;
+                if x != 0.0 {
+                    self.scroll_under(x, false);
+                }
+                if y != 0.0 {
+                    // shift turns a wheel into one that goes sideways
+                    self.scroll_under(y, true);
+                }
+            }
+            Input.Key(k) => {
+                // one key for each frame, a widget looks for one at a time
+                self.typed.push(Typed.Key(k));
+                self.moves(k);
+                return true;
+            }
+            Input.Text(t) => {
+                self.composing = String.new();
+                self.typed.push(Typed.Text(t));
+            }
+            Input.Compose(t, at) => {
+                self.composing = t;
+                self.compose_at = at;
+            }
+            Input.File(f) => {
+                self.files.push(f);
+            }
+            Input.Dropped(t) => {
+                self.dropped_text.push(t);
+            }
+            Input.Leave => {
+                if !self.held {
+                    self.mouse_x = -1000.0;
+                    self.mouse_y = -1000.0;
+                    self.hover = 0;
+                }
+            }
+            Input.Focus(on) => {
+                i = self.focus_surface;
+                self.surfaces[i].focused = on;
+                a = self.surfaces[i].adapter;
+                self.access.window_focus(&a, on);
+            }
+            Input.Resize => {
+                for i in 0..len(self.surfaces) {
+                    self.measure(i);
+                }
+            }
+            Input.Close => {
+                self.leaving = true;
+            }
+            Input.Theme => {
+                if self.follow {
+                    ikwid {
+                        size = self.theme.size;
+                        self.theme = if sdl.SDL_GetSystemTheme() == sdl.SDL_SYSTEM_THEME_DARK { theme.dark() } else { theme.light() };
+                        self.theme.size = size;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    // tab, enter and space work the same everywhere, unless a widget wants them itself
+    func moves(mut self, k: Key) -> bool {
+        mut here = -1;
+        if let Some(i) = self.spot_of.get(self.focus) {
+            here = i;
+        }
+        if k.code == sdl.SDLK_TAB && !k.ctrl && !k.alt {
+            if here >= 0 && self.spots[here].takes_tab && !k.shift {
+                return false;
+            }
+            self.typed.pop();
+            self.step_focus(k.shift);
+            return true;
+        }
+        if here >= 0 && self.spots[here].press && !k.ctrl && !k.alt {
+            enter = k.code == sdl.SDLK_RETURN || k.code == sdl.SDLK_KP_ENTER;
+            if k.code == sdl.SDLK_SPACE || enter {
+                self.typed.pop();
+                self.clicked = self.focus;
+                self.keyed = self.focus;
+                self.clicks = 1;
+                self.show_focus = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    func set_focus(mut self, id: uint, show: bool) {
+        self.focus = id;
+        self.show_focus = show;
+        self.reveal = id;
+        self.composing = String.new();
+    }
+
+    func top_depth(&self) -> int {
+        mut top = 0;
+        for s in &self.spots {
+            if s.cover && s.surface == self.focus_surface {
+                top = max(top, s.depth);
+            }
+        }
+        return top;
+    }
+
+    func step_focus(mut self, back: bool) {
+        // while something is open on top, the keyboard stays in it
+        depth = self.top_depth();
+        mut ids: Vec[uint] = Vec.new();
+        for s in &self.spots {
+            if s.focusable && s.surface == self.focus_surface && s.depth >= depth {
+                ids.push(s.id);
+            }
+        }
+        if len(ids) == 0 {
+            return;
+        }
+        mut at = -1;
+        for i, id in &ids {
+            if id == self.focus {
+                at = i;
+            }
+        }
+        n = len(ids);
+        to = if at < 0 { if back { n - 1 } else { 0 } } else if back { (at + n - 1) % n } else { (at + 1) % n };
+        self.set_focus(ids[to], true);
+    }
+
+    func find_hover(mut self) {
+        old = self.hover;
+        self.hover = 0;
+        self.hover_depth = 0;
+        for i in len(self.spots)..0 step -1 {
+            s = self.spots[i - 1];
+            if s.surface != self.mouse_surface || !(s.hit || s.cover) || !s.seen.has(self.mouse_x, self.mouse_y) {
+                continue;
+            }
+            self.hover_depth = s.depth;
+            if s.hit {
+                self.hover = s.id;
+            }
+            break;
+        }
+        if old != self.hover || self.rest_id != self.hover {
+            self.rest_id = self.hover;
+            self.rested = self.now;
+        }
+    }
+
+    // ---- scrolling
+
+    func room(&self, i: int, down: bool) -> float {
+        s = &self.spots[i];
+        return if down { max(0.0, s.inner_h - s.rect.h) } else { max(0.0, s.inner_w - s.rect.w) };
+    }
+
+    func scroll_under(mut self, by: float, down: bool) {
+        for i in len(self.spots)..0 step -1 {
+            s = self.spots[i - 1];
+            if s.surface != self.mouse_surface || !s.seen.has(self.mouse_x, self.mouse_y) {
+                continue;
+            }
+            // a wheel moves what goes sideways only when nothing there goes down
+            if s.scroll_y && down && self.can_scroll(i - 1, by, true) {
+                t = self.state(s.id);
+                t.want_y = t.want_y + by;
+                return;
+            }
+            if s.scroll_x && self.can_scroll(i - 1, by, false) && (!down || !s.scroll_y) {
+                t = self.state(s.id);
+                t.want_x = t.want_x + by;
+                return;
+            }
+            if s.cover {
+                return;
+            }
+        }
+    }
+
+    func can_scroll(mut self, i: int, by: float, down: bool) -> bool {
+        room = self.room(i, down);
+        id = self.spots[i].id;
+        at = if down { self.state(id).want_y } else { self.state(id).want_x };
+        return room > 0.5 && ((by > 0.0 && at < room - 0.5) || (by < 0.0 && at > 0.5));
+    }
+
+    // where the handle of a scroll bar is
+    func bar_rect(&self, rect: draw.Rect, inner: float, at: float, down: bool) -> draw.Rect {
+        size = if down { rect.h } else { rect.w };
+        track = size - 6.0;
+        length = max(28.0, track * size / inner);
+        start = 3.0 + (track - length) * (at / max(0.001, inner - size)).clamp(0.0, 1.0);
+        if down {
+            return draw.Rect { x: rect.x + rect.w - 10.0, y: rect.y + start, w: 7.0, h: length };
+        }
+        return draw.Rect { x: rect.x + start, y: rect.y + rect.h - 10.0, w: length, h: 7.0 };
+    }
+
+    func grab_bar(mut self) -> bool {
+        for i in len(self.spots)..0 step -1 {
+            s = self.spots[i - 1];
+            if s.surface != self.mouse_surface || !s.seen.has(self.mouse_x, self.mouse_y) {
+                continue;
+            }
+            for down in [true, false] {
+                if !(if down { s.scroll_y } else { s.scroll_x }) || self.room(i - 1, down) < 0.5 {
+                    continue;
+                }
+                at = if down { self.state(s.id).scroll_y } else { self.state(s.id).scroll_x };
+                r = self.bar_rect(s.rect, if down { s.inner_h } else { s.inner_w }, at, down);
+                if r.grown(3.0).has(self.mouse_x, self.mouse_y) {
+                    self.bar = s.id;
+                    self.bar_down = down;
+                    self.bar_grab = if down { self.mouse_y - r.y } else { self.mouse_x - r.x };
+                    return true;
+                }
+            }
+            if s.cover {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    func move_bar(mut self) {
+        if self.bar == 0 {
+            return;
+        }
+        if let Some(i) = self.spot_of.get(self.bar) {
+            s = self.spots[i];
+            down = self.bar_down;
+            size = if down { s.rect.h } else { s.rect.w };
+            inner = if down { s.inner_h } else { s.inner_w };
+            length = max(28.0, (size - 6.0) * size / inner);
+            from = if down { self.mouse_y - s.rect.y } else { self.mouse_x - s.rect.x };
+            at = ((from - self.bar_grab - 3.0) / max(1.0, size - 6.0 - length)).clamp(0.0, 1.0) * max(0.0, inner - size);
+            t = self.state(self.bar);
+            if down {
+                t.want_y = at;
+                t.scroll_y = at;
+            } else {
+                t.want_x = at;
+                t.scroll_x = at;
+            }
+        }
+    }
+
+    // scrolls everything around a place until it is seen
+    func bring(mut self, id: uint) -> bool {
+        mut i = if let Some(n) = self.spot_of.get(id) { n } else { return false; };
+        mut r = self.spots[i].rect;
+        i = self.spots[i].parent;
+        while i >= 0 {
+            s = self.spots[i];
+            if s.scroll_y || s.scroll_x {
+                t = self.state(s.id);
+                if s.scroll_y {
+                    over = r.y + r.h - (s.rect.y + s.rect.h) + 12.0;
+                    under = s.rect.y - r.y + 12.0;
+                    if under > 0.0 {
+                        t.want_y = t.want_y - under;
+                    } else if over > 0.0 {
+                        t.want_y = t.want_y + min(over, 0.0 - under);
+                    }
+                }
+                if s.scroll_x {
+                    over = r.x + r.w - (s.rect.x + s.rect.w) + 12.0;
+                    under = s.rect.x - r.x + 12.0;
+                    if under > 0.0 {
+                        t.want_x = t.want_x - under;
+                    } else if over > 0.0 {
+                        t.want_x = t.want_x + min(over, 0.0 - under);
+                    }
+                }
+                r = s.rect;
+            }
+            i = s.parent;
+        }
+        return true;
+    }
+
+    // ---- building
+
+    func begin(mut self) {
+        self.frame_count += 1;
+        if self.again > 0 {
+            self.again -= 1;
+        }
+        self.nodes.clear();
+        self.drawn.clear();
+        self.texts.clear();
+        self.said.clear();
+        self.stack.clear();
+        self.rows.clear();
+        self.trees.clear();
+        self.twice.clear();
+        self.next = plain_next();
+        self.last = -1;
+        self.pen = -1;
+        self.cursor = 0;
+        self.disabled = 0;
+        self.text_wanted = false;
+        self.building = true;
+        self.stay = false;
+        if self.reveal != 0 {
+            id = self.reveal;
+            if self.bring(id) {
+                self.reveal = 0;
+            }
+        }
+        for i in 0..len(self.surfaces) {
+            self.surfaces[i].used = i == 0;
+            self.surfaces[i].root = -1;
+        }
+        self.here = 0;
+        self.fonts.renew();
+        self.fonts.scale = self.surfaces[0].scale;
+        self.open_root(0);
+    }
+
+    func open_root(mut self, i: int) {
+        s = &self.surfaces[i];
+        n = Node { id: 17 + s.id, fix_w: s.w, fix_h: s.h, back: self.theme.ground, clip: true, surface: i };
+        self.nodes.push(n);
+        self.surfaces[i].root = len(self.nodes) - 1;
+        self.stack.push(len(self.nodes) - 1);
+    }
+
+    func top(&self) -> int {
+        n = len(self.stack);
+        if n == 0 {
+            panic("there is one ui.end() too many");
+        }
+        return self.stack[n - 1];
+    }
+
+    // the same name in the same place is the same widget as in the last frame
+    func id_of(mut self, name: str) -> uint {
+        said = if len(self.next.key) > 0 { self.next.key.clone() } else { String.from(name) };
+        mut id = fonts.hash(wrapping_mul(self.nodes[self.top()].id, 31), said);
+        n = self.twice.get_or(id, 0);
+        self.twice.insert(id, n + 1);
+        if n > 0 {
+            id = fonts.hash_int(id, n);
+        }
+        return max(id, 1000000);
+    }
+
+    func add(mut self, node: Node) -> int {
+        parent = self.top();
+        i = len(self.nodes);
+        mut n = node;
+        n.parent = parent;
+        n.depth = self.nodes[parent].depth;
+        n.surface = self.nodes[parent].surface;
+        if self.next.width >= 0.0 {
+            n.fix_w = self.next.width;
+        }
+        if self.next.height >= 0.0 {
+            n.fix_h = self.next.height;
+        }
+        if self.next.grow >= 0.0 {
+            n.grow = self.next.grow;
+        }
+        if self.disabled > 0 || self.next.disabled {
+            n.hit = false;
+            n.focusable = false;
+            n.press = false;
+        }
+        self.nodes.push(n);
+        before = self.nodes[parent].last;
+        if before < 0 {
+            self.nodes[parent].first = i;
+        } else {
+            self.nodes[before].next = i;
+        }
+        self.nodes[parent].last = i;
+        self.last = i;
+        if len(self.next.tip) > 0 {
+            tip = self.next.tip.clone();
+            self.tip_for(i, tip);
+        }
+        self.next = plain_next();
+        return i;
+    }
+
+    func is_disabled(&self) -> bool {
+        return self.disabled > 0 || self.next.disabled;
+    }
+
+    func open(mut self, node: Node) -> int {
+        i = self.add(node);
+        self.stack.push(i);
+        return i;
+    }
+
+    // closes the row, column or whatever was opened last
+    func end(mut self) {
+        i = self.top();
+        if len(self.stack) == 1 {
+            panic("there is one ui.end() too many");
+        }
+        self.stack.pop();
+        self.last = i;
+        // a window of its own ends with its root
+        if self.nodes[i].parent < 0 && !self.nodes[i].popup {
+            self.here = self.nodes[self.top()].surface;
+            self.fonts.scale = self.surfaces[self.here].scale;
+        }
+    }
+
+    // a layer above everything so far
+    func open_popup(mut self, node: Node) -> int {
+        mut n = node;
+        parent = self.top();
+        n.parent = -1;
+        n.popup = true;
+        n.depth = self.nodes[parent].depth + 1;
+        n.surface = self.nodes[parent].surface;
+        self.nodes.push(n);
+        self.stack.push(len(self.nodes) - 1);
+        return len(self.nodes) - 1;
+    }
+
+    func say(mut self, i: int, info: access.Info) {
+        mut said = info;
+        if self.is_disabled() {
+            said.disabled = true;
+        }
+        self.said.push(said);
+        self.nodes[i].said = len(self.said) - 1;
+    }
+
+    func draw_on(mut self, i: int, shape: Shape) {
+        self.drawn.push(Drawn { shape, next: -1 });
+        k = len(self.drawn) - 1;
+        if self.nodes[i].drawn < 0 {
+            self.nodes[i].drawn = k;
+        } else {
+            last = self.nodes[i].drawn_last;
+            self.drawn[last].next = k;
+        }
+        self.nodes[i].drawn_last = k;
+    }
+
+    func words_node(mut self, w: Words, node: Node) -> int {
+        self.texts.push(w);
+        mut n = node;
+        n.words = len(self.texts) - 1;
+        return self.add(n);
+    }
+
+    func did(&self, id: uint) -> Did {
+        if self.is_disabled() {
+            return Did {};
+        }
+        return Did {
+            hover: self.hover == id && !self.dragging && (self.active == 0 || self.active == id),
+            down: self.active == id && self.held,
+            clicked: self.clicked == id,
+            double: self.clicked == id && self.clicks == 2,
+            right: self.right == id,
+            focus: self.focus == id,
+        };
+    }
+
+    func state(mut self, id: uint) -> &mut State {
+        if !self.states.contains(id) {
+            self.states.insert(id, State { text: String.new() });
+        }
+        self.states[id].seen = self.frame_count;
+        return &mut self.states[id];
+    }
+
+    // the last place of a widget, empty before its first frame
+    func rect_of(&self, id: uint) -> draw.Rect {
+        if let Some(i) = self.spot_of.get(id) {
+            return self.spots[i].rect;
+        }
+        return draw.Rect {};
+    }
+
+    // goes to a value over a few frames
+    func slide(mut self, id: uint, to: float, speed: float = 14.0) -> float {
+        if !self.slides.contains(id) || !self.theme.animations {
+            self.slides.insert(id, Slide { value: to, seen: self.frame_count });
+            return to;
+        }
+        old = self.slides[id];
+        mut v = old.value + (to - old.value) * (1.0 - math.exp(0.0 - speed * self.dt));
+        if old.seen < self.frame_count - 1 || abs(v - to) < 0.004 {
+            v = to;
+        } else {
+            self.busy();
+        }
+        self.slides.insert(id, Slide { value: v, seen: self.frame_count });
+        return v;
+    }
+
+    func lay(mut self, text: str, size: float, weight: int = 400, face: fonts.Face = fonts.Face.Text, wrap: float = 0.0, spaces: bool = false) -> fonts.Laid {
+        return self.fonts.lay(self.surfaces[self.here].renderer, self.surfaces[self.here].engine, text, size, weight, face, wrap, 0, spaces);
+    }
+
+    // ---- keys
+
+    // true once for each time it was pressed, and nobody after this sees it
+    func take_key(mut self, code: u32, shift: bool = false, ctrl: bool = false, alt: bool = false) -> bool {
+        for i in 0..len(self.typed) {
+            if let Typed.Key(k) = &self.typed[i] {
+                if k.code == code && k.shift == shift && k.ctrl == ctrl && k.alt == alt {
+                    self.typed.remove(i);
+                    self.show_focus = true;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // ---- popups
+
+    func popup_open(&self, id: uint) -> bool {
+        return self.popups.any(func(p: &Popup) -> bool { return p.id == id; });
+    }
+
+    func show_popup(mut self, id: uint, owner: uint) {
+        if self.popup_open(id) {
+            return;
+        }
+        // one more than what is around it, whatever else was open there goes
+        depth = self.nodes[self.top()].depth;
+        while len(self.popups) > depth {
+            self.popups.pop();
+        }
+        self.popups.push(Popup { id, owner });
+        self.again = 2;
+    }
+
+    func hide_popup(mut self, id: uint) {
+        for i in 0..len(self.popups) {
+            if self.popups[i].id == id {
+                while len(self.popups) > i {
+                    p = self.popups.pop().unwrap();
+                    if i == len(self.popups) && p.owner != 0 {
+                        self.set_focus(p.owner, self.show_focus);
+                    }
+                }
+                break;
+            }
+        }
+        self.again = 2;
+    }
+
+    func close_popups_above(mut self, depth: int) {
+        while len(self.popups) > depth {
+            p = self.popups.pop().unwrap();
+            self.just_closed = p.owner;
+        }
+    }
+
+    func tip_for(mut self, i: int, tip: str) {
+        id = self.nodes[i].id;
+        if id == 0 || self.held {
+            return;
+        }
+        self.nodes[i].hit = self.nodes[i].hit || self.nodes[i].id != 0;
+        by_key = self.show_focus && self.focus == id;
+        if self.hover != id && !by_key {
+            return;
+        }
+        if !by_key && self.now - self.rested < 500 {
+            left = 500 - (self.now - self.rested);
+            self.wake_in(left);
+            return;
+        }
+        ground = if self.theme.dark { draw.rgb(0xe6f1f8) } else { draw.rgb(0x10293b) };
+        ink = if self.theme.dark { draw.rgb(0x10293b) } else { draw.rgb(0xffffff) };
+        kept = self.next.clone();
+        self.next = plain_next();
+        p = self.open_popup(Node {
+            id: fonts.hash_int(id, 77), back: ground, radius: 6.0, pad_x: 9.0, pad_y: 5.0, anchor: i, side: 2, shadow: 8.0, max_w: 320.0,
+        });
+        self.say(p, access.info(access.Role.Tooltip, tip));
+        self.words_node(Words { text: String.from(tip), size: self.theme.size - 2.0, weight: 400, face: fonts.Face.Text, color: ink, wrap: true, side: 0 }, Node {});
+        self.stack.pop();
+        self.last = i;
+        self.next = kept;
+    }
+
+    // ---- places
+
+    func room_w(&self, i: int) -> float {
+        return self.nodes[i].pad_x * 2.0;
+    }
+
+    func kids(&self, i: int) -> Vec[int] {
+        mut out: Vec[int] = Vec.new();
+        mut k = self.nodes[i].first;
+        while k >= 0 {
+            out.push(k);
+            k = self.nodes[k].next;
+        }
+        return out;
+    }
+
+    func natural(mut self, w: &Words, wrap: float) -> fonts.Laid {
+        return self.fonts.lay(self.surfaces[self.here].renderer, self.surfaces[self.here].engine, w.text, w.size, w.weight, w.face, wrap, w.side);
+    }
+
+    func at_surface(mut self, i: int) {
+        s = self.nodes[i].surface;
+        if s != self.here {
+            self.here = s;
+            self.fonts.scale = self.surfaces[s].scale;
+        }
+    }
+
+    func arrange(mut self) {
+        count = len(self.nodes);
+        // how wide everything would like to be, from the inside out
+        for i in count - 1..-1 step -1 {
+            self.at_surface(i);
+            n = self.nodes[i];
+            mut fit = 0.0;
+            mut low = 0.0;
+            if n.words >= 0 {
+                w = self.texts[n.words].clone();
+                fit = math.ceil(self.natural(&w, 0.0).w);
+                low = if w.wrap { min(fit, 60.0) } else { min(fit, 20.0) };
+            }
+            mut kids = 0;
+            mut sum = 0.0;
+            mut sum_low = 0.0;
+            mut most = 0.0;
+            mut most_low = 0.0;
+            mut k = n.first;
+            while k >= 0 {
+                c = &self.nodes[k];
+                sum += c.fit_w;
+                sum_low += c.low_w;
+                most = max(most, c.fit_w);
+                most_low = max(most_low, c.low_w);
+                kids += 1;
+                k = c.next;
+            }
+            if kids > 0 {
+                gaps = n.gap * float(kids - 1);
+                match n.dir {
+                    Dir.Row => {
+                        fit = sum + gaps;
+                        low = if n.wrap { most_low } else { sum_low + gaps };
+                    }
+                    Dir.Grid => {
+                        fit = most * float(n.columns) + n.gap * float(n.columns - 1);
+                        low = most_low * float(n.columns) + n.gap * float(n.columns - 1);
+                    }
+                    _ => {
+                        fit = max(fit, most);
+                        low = max(low, most_low);
+                    }
+                }
+            }
+            fit += n.pad_x * 2.0;
+            low += n.pad_x * 2.0;
+            if n.scroll_x {
+                low = min(low, 40.0);
+            }
+            if n.fix_w >= 0.0 {
+                fit = n.fix_w;
+                low = n.fix_w;
+            }
+            self.nodes[i].fit_w = fit.clamp(n.min_w, max(n.min_w, n.max_w));
+            self.nodes[i].low_w = low.clamp(n.min_w, max(n.min_w, n.max_w));
+        }
+        // how wide it is, from the outside in
+        for i in 0..count {
+            n = self.nodes[i];
+            if n.parent < 0 {
+                mut w = n.fit_w;
+                if n.popup {
+                    w = min(w, self.surfaces[n.surface].w - 16.0);
+                    if n.match_width && n.anchor >= 0 {
+                        w = max(w, self.nodes[n.anchor].w);
+                    }
+                }
+                self.nodes[i].w = w;
+            }
+            if n.first < 0 {
+                continue;
+            }
+            mut room = max(0.0, self.nodes[i].w - n.pad_x * 2.0);
+            if n.scroll_x {
+                room = max(room, self.inside(i));
+            }
+            if n.dir == Dir.Row && !n.wrap {
+                mut sizes: Vec[Size] = Vec.new();
+                kids = self.kids(i);
+                for k in &kids {
+                    c = &self.nodes[k];
+                    sizes.push(Size { fit: c.fit_w, low: c.low_w, grow: if c.fix_w >= 0.0 { 0.0 } else { c.grow }, max: c.max_w });
+                }
+                shares = share(&sizes, room - n.gap * float(len(kids) - 1));
+                for j, k in kids {
+                    self.nodes[k].w = shares[j];
+                }
+                continue;
+            }
+            across = if n.dir == Dir.Grid { max(0.0, (room - n.gap * float(n.columns - 1)) / float(n.columns)) } else { room };
+            mut k = n.first;
+            while k >= 0 {
+                c = self.nodes[k];
+                w = if c.fix_w >= 0.0 { c.fix_w } else if c.fill && n.dir != Dir.Row { across } else { min(c.fit_w, max(c.low_w, across)) };
+                self.nodes[k].w = w.clamp(c.min_w, max(c.min_w, c.max_w));
+                k = c.next;
+            }
+        }
+        // how high it would like to be, now that lines can break
+        for i in count - 1..-1 step -1 {
+            self.at_surface(i);
+            n = self.nodes[i];
+            mut fit = 0.0;
+            mut low = 0.0;
+            if n.words >= 0 {
+                w = self.texts[n.words].clone();
+                fit = self.natural(&w, if w.wrap { max(8.0, n.w - n.pad_x * 2.0) } else { 0.0 }).h;
+                low = fit;
+            }
+            if n.first >= 0 {
+                if n.dir == Dir.Grid || (n.dir == Dir.Row && n.wrap) {
+                    fit = self.flow(i, false);
+                    low = fit;
+                } else {
+                    mut kids = 0;
+                    mut sum = 0.0;
+                    mut sum_low = 0.0;
+                    mut most = 0.0;
+                    mut most_low = 0.0;
+                    mut k = n.first;
+                    while k >= 0 {
+                        c = &self.nodes[k];
+                        sum += c.fit_h;
+                        sum_low += c.low_h;
+                        most = max(most, c.fit_h);
+                        most_low = max(most_low, c.low_h);
+                        kids += 1;
+                        k = c.next;
+                    }
+                    gaps = n.gap * float(kids - 1);
+                    if n.dir == Dir.Column {
+                        fit = max(fit, sum + gaps);
+                        low = max(low, sum_low + gaps);
+                    } else {
+                        fit = max(fit, most);
+                        low = max(low, most_low);
+                    }
+                }
+            }
+            fit += n.pad_y * 2.0;
+            low += n.pad_y * 2.0;
+            if n.scroll_y {
+                low = min(low, 40.0);
+            }
+            if n.fix_h >= 0.0 {
+                fit = n.fix_h;
+                low = n.fix_h;
+            }
+            self.nodes[i].fit_h = fit.clamp(n.min_h, max(n.min_h, n.max_h));
+            self.nodes[i].low_h = low.clamp(n.min_h, max(n.min_h, n.max_h));
+        }
+        // and how high it is, with where it is
+        for i in 0..count {
+            n = self.nodes[i];
+            if n.parent < 0 {
+                h = self.surfaces[n.surface].h;
+                self.nodes[i].h = if n.popup { min(n.fit_h, h - 16.0) } else { n.fit_h };
+                if n.popup {
+                    self.place_popup(i);
+                }
+            }
+            if n.first >= 0 {
+                self.arrange_kids(i);
+            }
+        }
+    }
+
+    // how wide the things in a node that scrolls sideways are together
+    func inside(&self, i: int) -> float {
+        n = &self.nodes[i];
+        mut sum = 0.0;
+        mut most = 0.0;
+        mut k = n.first;
+        while k >= 0 {
+            sum += self.nodes[k].fit_w + if k == n.first { 0.0 } else { n.gap };
+            most = max(most, self.nodes[k].fit_w);
+            k = self.nodes[k].next;
+        }
+        return if n.dir == Dir.Row { sum } else { most };
+    }
+
+    // rows that break and grids. gives the height, and puts the items there when asked
+    func flow(mut self, i: int, put: bool) -> float {
+        n = self.nodes[i];
+        kids = self.kids(i);
+        room = n.w - n.pad_x * 2.0;
+        cell = (room - n.gap * float(n.columns - 1)) / float(max(1, n.columns));
+        mut y = 0.0;
+        mut start = 0;
+        while start < len(kids) {
+            mut end = start;
+            mut x = 0.0;
+            mut high = 0.0;
+            while end < len(kids) {
+                c = &self.nodes[kids[end]];
+                if n.dir == Dir.Grid {
+                    if end - start >= n.columns {
+                        break;
+                    }
+                } else if end > start && x + c.w > room + 0.01 {
+                    break;
+                }
+                high = max(high, c.fit_h);
+                x += (if n.dir == Dir.Grid { cell } else { c.w }) + n.gap;
+                end += 1;
+            }
+            if put {
+                extra = room - (x - n.gap);
+                mut cx = if n.dir == Dir.Grid || n.justify == Align.Start || n.justify == Align.Between { 0.0 } else if n.justify == Align.Center { extra / 2.0 } else { extra };
+                for j in start..end {
+                    k = kids[j];
+                    c = self.nodes[k];
+                    self.nodes[k].h = if n.dir == Dir.Grid && c.fill && c.fix_h < 0.0 { high } else { c.fit_h };
+                    self.nodes[k].x = n.x + n.pad_x + cx;
+                    self.nodes[k].y = n.y + n.pad_y + y + (if n.dir == Dir.Grid { 0.0 } else { (high - self.nodes[k].h) / 2.0 });
+                    cx += (if n.dir == Dir.Grid { cell } else { c.w }) + n.gap;
+                }
+            }
+            y += high + n.gap;
+            start = end;
+        }
+        return max(0.0, y - n.gap);
+    }
+
+    func arrange_kids(mut self, i: int) {
+        n = self.nodes[i];
+        kids = self.kids(i);
+        mut wide = max(0.0, n.w - n.pad_x * 2.0);
+        mut high = max(0.0, n.h - n.pad_y * 2.0);
+        mut used_w = 0.0;
+        mut used_h = 0.0;
+        if n.dir == Dir.Grid || (n.dir == Dir.Row && n.wrap) {
+            used_h = self.flow(i, true);
+            used_w = wide;
+        } else if n.dir == Dir.Row {
+            if n.scroll_x {
+                wide = max(wide, self.inside(i));
+            }
+            mut sum = n.gap * float(len(kids) - 1);
+            for k in &kids {
+                c = self.nodes[k];
+                sum += c.w;
+                self.nodes[k].h = self.across(&c, high);
+                used_h = max(used_h, self.nodes[k].h);
+            }
+            extra = wide - sum;
+            mut x = n.x + n.pad_x + if n.justify == Align.Center { max(0.0, extra / 2.0) } else if n.justify == Align.End { max(0.0, extra) } else { 0.0 };
+            between = if n.justify == Align.Between && len(kids) > 1 { max(0.0, extra) / float(len(kids) - 1) } else { 0.0 };
+            for k in &kids {
+                c = self.nodes[k];
+                self.nodes[k].x = x;
+                self.nodes[k].y = n.y + n.pad_y + off(n.align_, high - c.h);
+                x += c.w + n.gap + between;
+            }
+            used_w = sum;
+        } else if n.dir == Dir.Stack {
+            for k in &kids {
+                c = self.nodes[k];
+                self.nodes[k].h = self.across(&c, high);
+                self.nodes[k].x = n.x + n.pad_x + off(n.justify, wide - c.w);
+                self.nodes[k].y = n.y + n.pad_y + off(n.align_, high - self.nodes[k].h);
+                used_w = max(used_w, c.w);
+                used_h = max(used_h, self.nodes[k].h);
+            }
+        } else {
+            mut sizes: Vec[Size] = Vec.new();
+            mut all_ = n.gap * float(len(kids) - 1);
+            for k in &kids {
+                c = &self.nodes[k];
+                sizes.push(Size { fit: c.fit_h, low: c.low_h, grow: if c.fix_h >= 0.0 { 0.0 } else { c.grow }, max: c.max_h });
+                all_ += c.fit_h;
+            }
+            if n.scroll_y {
+                high = max(high, all_);
+            }
+            shares = share(&sizes, high - n.gap * float(len(kids) - 1));
+            mut sum = n.gap * float(len(kids) - 1);
+            for s in &shares {
+                sum += s;
+            }
+            extra = high - sum;
+            mut y = n.y + n.pad_y + if n.justify == Align.Center { max(0.0, extra / 2.0) } else if n.justify == Align.End { max(0.0, extra) } else { 0.0 };
+            between = if n.justify == Align.Between && len(kids) > 1 { max(0.0, extra) / float(len(kids) - 1) } else { 0.0 };
+            for j, k in &kids {
+                c = self.nodes[k];
+                self.nodes[k].h = shares[j];
+                self.nodes[k].x = n.x + n.pad_x + off(n.align_, wide - c.w);
+                self.nodes[k].y = y;
+                y += shares[j] + n.gap + between;
+                used_w = max(used_w, c.w);
+            }
+            used_h = sum;
+        }
+        self.nodes[i].inner_w = used_w + n.pad_x * 2.0;
+        self.nodes[i].inner_h = used_h + n.pad_y * 2.0;
+        if n.scroll_x || n.scroll_y {
+            self.scroll_kids(i, &kids);
+        }
+    }
+
+    func across(&self, c: &Node, room: float) -> float {
+        h = if c.fix_h >= 0.0 { c.fix_h } else if c.fill && c.words < 0 && (c.first >= 0 || c.grow > 0.0) && self.tall(c) { room } else { min(c.fit_h, max(c.low_h, room)) };
+        return h.clamp(c.min_h, max(c.min_h, c.max_h));
+    }
+
+    // columns and panels in a row are as high as the row, a button is not
+    func tall(&self, c: &Node) -> bool {
+        return c.dir == Dir.Column || c.dir == Dir.Stack || c.scroll_y;
+    }
+
+    func scroll_kids(mut self, i: int, kids: &Vec[int]) {
+        n = self.nodes[i];
+        most_x = if n.scroll_x { max(0.0, n.inner_w - n.w) } else { 0.0 };
+        most_y = if n.scroll_y { max(0.0, n.inner_h - n.h) } else { 0.0 };
+        smooth = self.theme.animations && !self.headless;
+        k = 1.0 - math.exp(-22.0 * self.dt);
+        s = self.state(n.id);
+        s.want_x = s.want_x.clamp(0.0, most_x);
+        s.want_y = s.want_y.clamp(0.0, most_y);
+        mut x = s.scroll_x + (s.want_x - s.scroll_x) * k;
+        mut y = s.scroll_y + (s.want_y - s.scroll_y) * k;
+        if !smooth || abs(x - s.want_x) < 0.4 {
+            x = s.want_x;
+        }
+        if !smooth || abs(y - s.want_y) < 0.4 {
+            y = s.want_y;
+        }
+        s.scroll_x = x;
+        s.scroll_y = y;
+        if x != s.want_x || y != s.want_y {
+            self.busy();
+        }
+        for c in kids {
+            self.nodes[c].x -= x;
+            self.nodes[c].y -= y;
+        }
+    }
+
+    func place_popup(mut self, i: int) {
+        n = self.nodes[i];
+        room_w = self.surfaces[n.surface].w;
+        room_h = self.surfaces[n.surface].h;
+        if n.modal {
+            self.nodes[i].x = (room_w - n.w) / 2.0;
+            self.nodes[i].y = max(8.0, (room_h - self.nodes[i].h) * 0.42);
+            return;
+        }
+        w = n.w;
+        h = n.h;
+        mut x = n.at_x;
+        mut y = n.at_y;
+        if n.anchor >= 0 {
+            a = self.nodes[n.anchor];
+            if n.side == 1 {
+                // to the right, or to the left when there is no room
+                x = a.x + a.w - 4.0;
+                y = a.y - 6.0;
+                if x + w > room_w - 8.0 {
+                    x = a.x - w + 4.0;
+                }
+            } else {
+                x = if n.side == 2 { a.x + (a.w - w) / 2.0 } else { a.x };
+                y = a.y + a.h + 5.0;
+                if y + h > room_h - 8.0 && a.y - h - 5.0 > 8.0 {
+                    y = a.y - h - 5.0;
+                }
+            }
+        }
+        self.nodes[i].x = x.clamp(8.0, max(8.0, room_w - w - 8.0));
+        self.nodes[i].y = y.clamp(8.0, max(8.0, room_h - h - 8.0));
+    }
+
+    // ---- the end of a frame
+
+    func finish(mut self) {
+        self.show_toasts();
+        self.show_drag();
+        if len(self.stack) != 1 {
+            panic("a row, a column or something else is still open, each one needs its ui.end()");
+        }
+        self.building = false;
+        self.arrange();
+        // what this frame looks like is what the next one is clicked on
+        old = self.spot_of.clone();
+        old_rects = self.spots.map(func(s: &Spot) -> draw.Rect { return s.rect; });
+        self.spots.clear();
+        self.spot_of.clear();
+        for i in 0..len(self.surfaces) {
+            if !self.surfaces[i].used {
+                continue;
+            }
+            self.paint(i);
+        }
+        self.told = self.said.clone();
+        // a widget that asks where it is got an old answer when it moved
+        for s in &self.spots {
+            mut same = false;
+            if let Some(k) = old.get(s.id) {
+                r = old_rects[k];
+                same = abs(r.x - s.rect.x) + abs(r.y - s.rect.y) + abs(r.w - s.rect.w) + abs(r.h - s.rect.h) < 0.01;
+            }
+            if !same && s.id != 0 && self.again == 0 {
+                self.again = 1;
+                break;
+            }
+        }
+        if self.released {
+            self.active = 0;
+        }
+        if self.drop_done || !self.held {
+            self.drag = String.new();
+            self.dragging = false;
+        }
+        if self.want_focus != 0 {
+            id = self.want_focus;
+            self.want_focus = 0;
+            self.set_focus(id, self.show_focus);
+            self.again = 2;
+        }
+        for i in 0..len(self.surfaces) {
+            if self.surfaces[i].used {
+                self.tell(i);
+            }
+        }
+        self.settle();
+        for i in len(self.surfaces) - 1..0 step -1 {
+            if !self.surfaces[i].used {
+                self.drop_window(i);
+                self.again = 2;
+            }
+        }
+        self.wheel = 0.0;
+        self.fonts.tidy();
+        if self.frame_count % 600 == 0 {
+            self.forget();
+        }
+        if self.leaving {
+            self.leaving = false;
+            if !self.stay {
+                self.over = true;
+            }
+        }
+    }
+
+    // the mouse pointer and the keyboard of the system
+    func settle(mut self) {
+        if self.headless {
+            return;
+        }
+        ikwid {
+            if self.cursor != self.cursor_now && self.cursor < len(self.cursors) {
+                sdl.SDL_SetCursor(self.cursors[self.cursor]);
+                self.cursor_now = self.cursor;
+            }
+            if self.text_wanted != self.text_on {
+                w = self.surfaces[self.focus_surface].window;
+                if self.text_wanted {
+                    sdl.SDL_StartTextInput(w);
+                } else {
+                    sdl.SDL_StopTextInput(w);
+                }
+                self.text_on = self.text_wanted;
+            }
+        }
+    }
+
+    func forget(mut self) {
+        old = self.frame_count - 3600;
+        mut gone: Vec[uint] = Vec.new();
+        for id, s in self.states {
+            if s.seen < old {
+                gone.push(id);
+            }
+        }
+        for id in gone {
+            self.states.remove(id);
+            self.edits.remove(id);
+        }
+        mut slid: Vec[uint] = Vec.new();
+        for id, s in self.slides {
+            if s.seen < old {
+                slid.push(id);
+            }
+        }
+        for id in slid {
+            self.slides.remove(id);
+        }
+    }
+
+    func paint(mut self, surface: int) {
+        s = &self.surfaces[surface];
+        whole = draw.Rect { x: 0.0, y: 0.0, w: s.w, h: s.h };
+        root = s.root;
+        renderer = s.renderer;
+        scale = s.scale;
+        self.painter.scale = scale;
+        self.here = surface;
+        self.fonts.scale = self.surfaces[surface].scale;
+        self.painter.clear();
+        self.painter.clip(whole);
+        self.paint_node(root, whole, -1, 1.0);
+        for i in 0..len(self.nodes) {
+            if self.nodes[i].popup && self.nodes[i].surface == surface {
+                self.painter.clip(whole);
+                n = self.nodes[i];
+                if n.modal {
+                    self.painter.rect(whole, 0.0, draw.rgb(0x04121c, 0.45).fade(n.see));
+                    self.spots.push(Spot { id: 0, rect: whole, seen: whole, surface, depth: n.depth, hit: false, cover: true, focusable: false, press: false, takes_tab: false, takes_enter: false, scroll_x: false, scroll_y: false, inner_w: 0.0, inner_h: 0.0, parent: -1, said: -1 });
+                }
+                self.paint_node(i, whole, -1, 1.0);
+            }
+        }
+        back = self.theme.ground;
+        target = self.fine_target(surface);
+        ikwid {
+            if uint(target) != 0 {
+                sdl.SDL_SetRenderTarget(renderer, target);
+            }
+            sdl.SDL_SetRenderDrawColorFloat(renderer, f32(back.r), f32(back.g), f32(back.b), f32(1.0));
+            sdl.SDL_SetRenderClipRect(renderer, ptr_from(0));
+            sdl.SDL_RenderClear(renderer);
+            self.painter.show(renderer);
+            if uint(target) != 0 {
+                sdl.SDL_SetRenderTarget(renderer, ptr_from(0));
+                sdl.SDL_SetRenderClipRect(renderer, ptr_from(0));
+                sdl.SDL_RenderTexture(renderer, target, ptr_from(0), ptr_from(0));
+            }
+            if !self.headless {
+                sdl.SDL_RenderPresent(renderer);
+            }
+        }
+    }
+
+    func fine_target(mut self, i: int) -> *sdl.SDL_Texture {
+        fine = self.surfaces[i].fine;
+        if fine <= 1.0 {
+            return ptr_from(0);
+        }
+        w = int(math.round(self.surfaces[i].w * self.surfaces[i].scale));
+        h = int(math.round(self.surfaces[i].h * self.surfaces[i].scale));
+        if self.surfaces[i].target_w != w || self.surfaces[i].target_h != h {
+            r = self.surfaces[i].renderer;
+            old = self.surfaces[i].target;
+            ikwid {
+                if uint(old) != 0 {
+                    sdl.SDL_DestroyTexture(old);
+                }
+                self.surfaces[i].target = sdl.SDL_CreateTexture(r, sdl.SDL_PIXELFORMAT_ARGB8888, sdl.SDL_TEXTUREACCESS_TARGET, i32(w), i32(h));
+            }
+            self.surfaces[i].target_w = w;
+            self.surfaces[i].target_h = h;
+        }
+        return self.surfaces[i].target;
+    }
+
+    func paint_node(mut self, i: int, clip: draw.Rect, parent: int, see: float) {
+        n = self.nodes[i];
+        r = draw.Rect { x: n.x, y: n.y, w: n.w, h: n.h };
+        seen = clip.cut(r);
+        out = seen.w <= 0.0 || seen.h <= 0.0;
+        alpha = see * n.see;
+        mut mine = parent;
+        if n.id != 0 {
+            mine = len(self.spots);
+            self.spot_of.insert(n.id, mine);
+            self.spots.push(Spot {
+                id: n.id, rect: r, seen, surface: n.surface, depth: n.depth, hit: n.hit, cover: (n.cover || n.popup) && !n.passes, focusable: n.focusable, press: n.press,
+                takes_tab: n.takes_tab, takes_enter: n.takes_enter, scroll_x: n.scroll_x, scroll_y: n.scroll_y, inner_w: n.inner_w, inner_h: n.inner_h, parent, said: n.said,
+            });
+        }
+        if n.grip != 0 {
+            g = draw.Rect { x: r.x + r.w - 7.0, y: r.y, w: 9.0, h: r.h };
+            self.spot_of.insert(n.grip, len(self.spots));
+            self.spots.push(Spot { id: n.grip, rect: g, seen: clip.cut(g), surface: n.surface, depth: n.depth, hit: true, cover: false, focusable: false, press: false, takes_tab: false, takes_enter: false, scroll_x: false, scroll_y: false, inner_w: 0.0, inner_h: 0.0, parent, said: -1 });
+            if !out {
+                self.painter.rect(draw.Rect { x: r.x + r.w - 1.0, y: r.y + 8.0, w: 1.0, h: r.h - 16.0 }, 0.0, if self.hover == n.grip { self.theme.accent } else { self.theme.line });
+            }
+        }
+        if out && n.first < 0 {
+            return;
+        }
+        if !out {
+            if n.shadow > 0.0 {
+                self.painter.shadow(draw.Rect { x: r.x, y: r.y + n.shadow * 0.25, w: r.w, h: r.h }, n.radius, n.shadow, draw.rgb(0x04121c, if self.theme.dark { 0.55 } else { 0.22 }).fade(alpha));
+            }
+            self.painter.rect(r, n.radius, n.back.fade(alpha));
+            if n.edge.a > 0.0 && !n.clip {
+                self.painter.border(r, n.radius, 1.0, n.edge.fade(alpha));
+            }
+        }
+        inner = if n.clip || n.scroll_x || n.scroll_y { seen } else { clip };
+        cuts = inner.x != clip.x || inner.y != clip.y || inner.w != clip.w || inner.h != clip.h;
+        if cuts {
+            self.painter.clip(inner);
+        }
+        if !out {
+            mut d = n.drawn;
+            while d >= 0 {
+                shape = self.drawn[d].shape.clone();
+                if let Shape.Text(t, x, y, c) = &shape {
+                    self.paint_text(&t, r.x + x.part * r.w + x.more, r.y + y.part * r.h + y.more, c.fade(alpha));
+                } else {
+                    paint_shape(&mut self.painter, &shape, r, alpha);
+                }
+                d = self.drawn[d].next;
+            }
+            if n.words >= 0 {
+                self.paint_words(n.words, &n, alpha);
+            }
+        }
+        mut k = n.first;
+        while k >= 0 {
+            self.paint_node(k, inner, mine, alpha);
+            k = self.nodes[k].next;
+        }
+        if n.edge.a > 0.0 && n.clip && !out {
+            // what is in it lies under the line
+            self.painter.border(r, n.radius, 1.0, n.edge.fade(alpha));
+        }
+        if (n.scroll_x || n.scroll_y) && !out && !n.no_bar {
+            self.paint_bars(&n, r);
+        }
+        if cuts {
+            self.painter.clip(clip);
+        }
+        if !out && self.focus == n.id && n.id != 0 && n.focusable && (self.show_focus || n.ring) {
+            self.painter.border(r.grown(2.5), n.radius + 2.5, 2.0, self.theme.accent);
+        }
+    }
+
+    func paint_bars(mut self, n: &Node, r: draw.Rect) {
+        near = r.has(self.mouse_x, self.mouse_y) && self.mouse_surface == n.surface;
+        for down in [true, false] {
+            if !(if down { n.scroll_y } else { n.scroll_x }) {
+                continue;
+            }
+            inner = if down { n.inner_h } else { n.inner_w };
+            if inner <= (if down { r.h } else { r.w }) + 0.5 {
+                continue;
+            }
+            at = if down { self.state(n.id).scroll_y } else { self.state(n.id).scroll_x };
+            b = self.bar_rect(r, inner, at, down);
+            grabbed = self.bar == n.id && self.bar_down == down;
+            over = near && b.grown(3.0).has(self.mouse_x, self.mouse_y);
+            see = if grabbed { 0.75 } else if over { 0.6 } else if near { 0.4 } else { 0.22 };
+            self.painter.rect(b, 3.5, self.theme.quiet.fade(see));
+        }
+    }
+
+    func paint_words(mut self, k: int, n: &Node, see: float) {
+        w = self.texts[k].clone();
+        room = n.w - n.pad_x * 2.0;
+        c = w.color.fade(see);
+        mut t = self.natural(&w, if w.wrap { max(8.0, room) } else { 0.0 });
+        if !w.wrap && t.w > room + 0.75 {
+            t = self.cut(&w, room);
+        }
+        // a wrapped text that is centered has its lines centered in the width it was broken at
+        x = if w.side == 1 { (room - t.w) / 2.0 } else if w.side == 2 { room - t.w } else { 0.0 };
+        self.paint_text(&t, n.x + n.pad_x + x, n.y + (n.h - t.h) / 2.0, c);
+    }
+
+    func paint_text(mut self, t: &fonts.Laid, x: float, y: float, c: draw.Color) {
+        self.painter.text(t.text, x, y, c);
+        for e in self.fonts.emojis_of(t) {
+            r = e.1;
+            self.painter.image(e.0, draw.Rect { x: x + r.x, y: y + r.y, w: r.w, h: r.h }, 0.0, draw.rgb(0xffffff, c.a));
+        }
+    }
+
+    // as much as fits, with three dots
+    func cut(mut self, w: &Words, room: float) -> fonts.Laid {
+        dots = self.lay("…", w.size, w.weight, w.face);
+        whole = self.natural(w, 0.0);
+        starts = edit.letters(w.text);
+        mut a = 0;
+        mut b = len(starts) - 1;
+        while a < b {
+            m = (a + b + 1) / 2;
+            if self.fonts.place(&whole, starts[m]).x + dots.w <= room {
+                a = m;
+            } else {
+                b = m - 1;
+            }
+        }
+        return self.lay(f"{w.text.slice(0, starts[a]).trim_end()}…", w.size, w.weight, w.face);
+    }
+
+    // ---- screen readers
+
+    func tell(mut self, surface: int) {
+        a = self.surfaces[surface].adapter;
+        if !self.access.active(&a) {
+            return;
+        }
+        root = self.spots.find(func(s: &Spot) -> bool { return s.surface == surface; });
+        if root.is_none() {
+            return;
+        }
+        root_id = self.spots[root.unwrap()].id;
+        scale = self.surfaces[surface].scale / self.surfaces[surface].fine;
+        mut focus = root_id;
+        if let Some(i) = self.spot_of.get(self.focus) {
+            if self.spots[i].surface == surface && self.spots[i].said >= 0 {
+                focus = self.focus;
+                // the row of a list, while the list has the keyboard
+                active = self.told[self.spots[i].said].active;
+                if active != 0 && self.spot_of.contains(active) {
+                    focus = active;
+                }
+            }
+        }
+        title = self.surfaces[surface].title.clone();
+        self.access.start(root_id, focus, title);
+        // only what says something is told, each one under the nearest around it
+        mut kids: Map[uint, Vec[uint]] = Map.new();
+        for i in 0..len(self.spots) {
+            s = self.spots[i];
+            if s.surface != surface || s.said < 0 || s.id == root_id {
+                continue;
+            }
+            mut p = s.parent;
+            while p >= 0 && self.spots[p].said < 0 {
+                p = self.spots[p].parent;
+            }
+            up = if p >= 0 { self.spots[p].id } else { root_id };
+            if !kids.contains(up) {
+                kids.insert(up, Vec.new());
+            }
+            kids[up].push(s.id);
+        }
+        for i in 0..len(self.spots) {
+            s = self.spots[i];
+            if s.surface != surface || (s.said < 0 && s.id != root_id) {
+                continue;
+            }
+            info = if s.id == root_id { access.info(access.Role.Window, title) } else { self.told[s.said].clone() };
+            self.access.open(&info, s.rect, scale);
+            self.access.can(s.press, s.focusable);
+            if kids.contains(s.id) {
+                for k in &kids[s.id] {
+                    self.access.child(k);
+                }
+            }
+            if info.from >= 0 {
+                self.tell_text(s.id, &info, s.rect, scale);
+            } else {
+                self.access.shut(s.id);
+            }
+        }
+        self.access.send(&a);
+    }
+
+    // a field has a run for each line, and says which letters are selected
+    func tell_text(mut self, id: uint, info: &access.Info, rect: draw.Rect, scale: float) {
+        self.access.writes();
+        mut runs: Vec[(uint, String, Vec[u8])] = Vec.new();
+        mut places: Vec[(uint, int)] = Vec.new();
+        lines = info.value.split("\n");
+        mut at = 0;
+        mut from = (id, 0);
+        mut to = (id, 0);
+        for n, line in lines {
+            text = if n < len(lines) - 1 { f"{line}\n" } else { line.clone() };
+            // the number of the line is in the id, for the way back
+            run = id / 1000000 * 1000000 + uint(n % 1000000);
+            starts = edit.letters(text);
+            mut lengths: Vec[u8] = Vec.new();
+            for j in 0..len(starts) - 1 {
+                lengths.push(u8(min(255, starts[j + 1] - starts[j])));
+            }
+            for j, p in &starts {
+                last = j == len(starts) - 1 && n < len(lines) - 1;
+                if at + p == info.from && !last {
+                    from = (run, j);
+                }
+                if at + p == info.to && !last {
+                    to = (run, j);
+                }
+            }
+            places.push((run, at));
+            runs.push((run, text.clone(), lengths));
+            self.access.child(run);
+            at += len(text);
+        }
+        self.access.selection(from.0, from.1, to.0, to.1);
+        self.access.shut(id);
+        for r in &runs {
+            self.access.open(&access.info(access.Role.Run, "", r.1), rect, scale);
+            self.access.letters(&r.2);
+            self.access.shut(r.0);
+        }
+    }
+
+    // ---- things that lie on top of everything
+
+    func show_toasts(mut self) {
+        now = self.now;
+        self.toasts.retain(func(t: &Toast) -> bool { return t.until > now; });
+        if len(self.toasts) == 0 {
+            return;
+        }
+        p = self.open_popup(Node { id: 91, gap: 8.0, side: 0, at_x: 100000.0, at_y: 100000.0 });
+        self.nodes[p].passes = true;
+        for i in 0..len(self.toasts) {
+            t = self.toasts[i].clone();
+            self.wake_in(t.until - now);
+            c = if t.kind == 1 { self.theme.good } else if t.kind == 2 { self.theme.danger } else { self.theme.accent };
+            id = self.id_of(f"toast {t.until} {t.text}");
+            see = self.slide(id, 1.0);
+            row = self.open(Node { id, dir: Dir.Row, gap: 10.0, pad_x: 14.0, pad_y: 11.0, align_: Align.Center, back: self.theme.raised, edge: self.theme.line, radius: self.theme.radius, shadow: 14.0, max_w: 380.0, see: see });
+            mut info = access.info(access.Role.Status, t.text);
+            info.live = true;
+            self.say(row, info);
+            icon = self.add(Node { fix_w: 18.0, fix_h: 18.0 });
+            self.draw_on(icon, Shape.Icon(if t.kind == 1 { icons.Icon.Check } else if t.kind == 2 { icons.Icon.Error } else { icons.Icon.Info }, px(0.0), px(0.0), 18.0, c));
+            self.words_node(Words { text: t.text.clone(), size: self.theme.size, weight: 400, face: fonts.Face.Text, color: self.theme.text, wrap: true, side: 0 }, Node {});
+            self.end();
+        }
+        self.end();
+    }
+
+    func show_drag(mut self) {
+        if !self.dragging {
+            return;
+        }
+        self.cursor = int(sdl.SDL_SYSTEM_CURSOR_MOVE);
+        text = self.drag.clone();
+        p = self.open_popup(Node { id: 92, back: self.theme.raised, edge: self.theme.accent, radius: 6.0, pad_x: 10.0, pad_y: 6.0, shadow: 12.0, at_x: self.mouse_x + 12.0, at_y: self.mouse_y + 8.0, max_w: 260.0, see: 0.92 });
+        self.nodes[p].passes = true;
+        self.words_node(Words { text, size: self.theme.size - 1.0, weight: 500, face: fonts.Face.Text, color: self.theme.text, wrap: false, side: 0 }, Node {});
+        self.end();
+    }
+}
+
+func paint_shape(p: &mut draw.Painter, shape: &Shape, r: draw.Rect, see: float) {
+    match shape {
+        Shape.Box(x, y, w, h, radius, c) => {
+            p.rect(on(r, x, y, w, h), radius, c.fade(see));
+        }
+        Shape.Edge(x, y, w, h, radius, width, c) => {
+            p.border(on(r, x, y, w, h), radius, width, c.fade(see));
+        }
+        Shape.Line(points, width, c, closed) => {
+            p.line(&moved(points, r), width, c.fade(see), closed);
+        }
+        Shape.Fill(points, c) => {
+            p.fill(&moved(points, r), c.fade(see));
+        }
+        Shape.Arc(x, y, radius, a, b, width, c) => {
+            p.arc(r.x + x, r.y + y, radius, a, b, width, c.fade(see));
+        }
+        Shape.Ring(x, y, inner, outer, a, b, c) => {
+            p.ring(r.x + x, r.y + y, inner, outer, a, b, c.fade(see));
+        }
+        // has pictures in it sometimes, so it goes its own way
+        Shape.Text(_, _, _, _) => {}
+        Shape.Icon(icon, x, y, size, c) => {
+            icons.paint(p, icon, r.x + x.part * r.w + x.more, r.y + y.part * r.h + y.more, size, c.fade(see));
+        }
+        Shape.Image(texture, radius, c) => {
+            p.image(texture, r, radius, c.fade(see));
+        }
+        Shape.Blend(x, y, w, h, a, b, c, e) => {
+            p.blend(on(r, x, y, w, h), a, b, c, e);
+        }
+    }
+}
+
+func off(a: Align, room: float) -> float {
+    return match a {
+        Align.Center => max(0.0, room / 2.0),
+        Align.End => max(0.0, room),
+        _ => 0.0,
+    };
+}
+
+func on(r: draw.Rect, x: Span, y: Span, w: Span, h: Span) -> draw.Rect {
+    return draw.Rect { x: r.x + x.part * r.w + x.more, y: r.y + y.part * r.h + y.more, w: w.part * r.w + w.more, h: h.part * r.h + h.more };
+}
+
+func moved(points: &Vec[draw.Point], r: draw.Rect) -> Vec[draw.Point] {
+    return points.map(func(p: &draw.Point) -> draw.Point { return draw.at(p.x + r.x, p.y + r.y); });
+}
+
+impl Drop for Ui {
+    func drop(mut self) {
+        if self.tray_now.raw != 0 {
+            ikwid {
+                sdl.SDL_DestroyTray(ptr_from(self.tray_now.raw));
+            }
+        }
+        while len(self.surfaces) > 0 {
+            self.drop_window(len(self.surfaces) - 1);
+        }
+    }
+}

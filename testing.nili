@@ -1,0 +1,223 @@
+// a window nobody sees, for tests: click things by their name, type, look at what is there, take a picture
+import access;
+import base;
+import draw;
+import fonts;
+import sdl;
+
+pub trait Testing {}
+
+// "ctrl+shift+s", "enter", "f5"
+pub func key_of(name: str) -> base.Key {
+    mut k = base.Key { code: 0 };
+    for p in name.split("+") {
+        part = p.trim().to_lower();
+        match part {
+            "ctrl" | "cmd" => { k.ctrl = true; }
+            "shift" => { k.shift = true; }
+            "alt" => { k.alt = true; }
+            "meta" => { k.meta = true; }
+            "enter" => { k.code = sdl.SDLK_RETURN; }
+            "escape" | "esc" => { k.code = sdl.SDLK_ESCAPE; }
+            "tab" => { k.code = sdl.SDLK_TAB; }
+            "space" => { k.code = sdl.SDLK_SPACE; }
+            "backspace" => { k.code = sdl.SDLK_BACKSPACE; }
+            "delete" => { k.code = sdl.SDLK_DELETE; }
+            "up" => { k.code = sdl.SDLK_UP; }
+            "down" => { k.code = sdl.SDLK_DOWN; }
+            "left" => { k.code = sdl.SDLK_LEFT; }
+            "right" => { k.code = sdl.SDLK_RIGHT; }
+            "home" => { k.code = sdl.SDLK_HOME; }
+            "end" => { k.code = sdl.SDLK_END; }
+            "pageup" => { k.code = sdl.SDLK_PAGEUP; }
+            "pagedown" => { k.code = sdl.SDLK_PAGEDOWN; }
+            "plus" => { k.code = sdl.SDLK_PLUS; }
+            "menu" => { k.code = sdl.SDLK_APPLICATION; }
+            _ => {
+                letters = part.chars();
+                if len(letters) == 1 {
+                    k.code = u32(int(letters[0]));
+                } else if len(letters) > 1 && letters[0] == 'f' {
+                    n = parse_int(part.slice(1, len(part))).unwrap_or(0);
+                    if n < 1 || n > 12 {
+                        panic(f"there is no key {name}");
+                    }
+                    k.code = sdl.SDLK_F1 + u32(n - 1);
+                } else {
+                    panic(f"there is no key {name}");
+                }
+            }
+        }
+    }
+    return k;
+}
+
+impl Testing for base.Ui {
+    // the place of what has this name or text, the topmost one
+    func find(&self, name: str) -> Option[draw.Rect] {
+        if let Some(i) = self.spot_named(name) {
+            return Some(self.spots[i].seen);
+        }
+        return None;
+    }
+
+    func spot_named(&self, name: str) -> Option[int] {
+        mut text = -1;
+        for i in len(self.spots)..0 step -1 {
+            s = &self.spots[i - 1];
+            if s.said < 0 {
+                continue;
+            }
+            if self.told[s.said].label == name {
+                // a button says the same as the text in it, and it is the one that is meant
+                if s.hit || s.focusable {
+                    return Some(i - 1);
+                }
+                if text < 0 {
+                    text = i - 1;
+                }
+            }
+        }
+        return if text >= 0 { Some(text) } else { None };
+    }
+
+    func info_of(&self, name: str) -> access.Info {
+        if let Some(i) = self.spot_named(name) {
+            return self.told[self.spots[i].said].clone();
+        }
+        panic(f"nothing here is called {name}. there is: {self.names().join(", ")}");
+    }
+
+    // everything that has a name, from the top to the bottom
+    func names(&self) -> Vec[String] {
+        mut out: Vec[String] = Vec.new();
+        for s in &self.spots {
+            if s.said >= 0 && len(self.told[s.said].label) > 0 {
+                out.push(self.told[s.said].label.clone());
+            }
+        }
+        return out;
+    }
+
+    func value_of(&self, name: str) -> String {
+        i = self.info_of(name);
+        return if i.numeric { f"{i.now}" } else { i.value };
+    }
+
+    func is_checked(&self, name: str) -> bool {
+        return self.info_of(name).checked == 1;
+    }
+
+    func has_focus(&self, name: str) -> bool {
+        if let Some(i) = self.spot_named(name) {
+            return self.spots[i].id == self.focus;
+        }
+        return false;
+    }
+
+    func middle(&self, name: str) -> draw.Point {
+        if let Some(i) = self.spot_named(name) {
+            r = self.spots[i].seen;
+            if r.w <= 0.0 || r.h <= 0.0 {
+                panic(f"{name} is out of sight, scroll to it first");
+            }
+            return draw.at(r.x + r.w / 2.0, r.y + r.h / 2.0);
+        }
+        panic(f"nothing here is called {name}. there is: {self.names().join(", ")}");
+    }
+
+    // these are seen by the next ui.frame()
+    func click(mut self, name: str, times: int = 1) {
+        p = self.middle(name);
+        self.click_at(p.x, p.y, times);
+    }
+
+    func click_at(mut self, x: float, y: float, times: int = 1) {
+        self.queue.push(base.Input.Move(x, y));
+        for i in 1..=times {
+            self.queue.push(base.Input.Down(1, i));
+            self.queue.push(base.Input.Up(1));
+        }
+    }
+
+    func right_click(mut self, name: str) {
+        p = self.middle(name);
+        self.queue.push(base.Input.Move(p.x, p.y));
+        self.queue.push(base.Input.Down(3, 1));
+    }
+
+    func hover_on(mut self, name: str) {
+        p = self.middle(name);
+        self.queue.push(base.Input.Move(p.x, p.y));
+    }
+
+    func drag_to(mut self, from: draw.Point, to: draw.Point) {
+        self.queue.push(base.Input.Move(from.x, from.y));
+        self.queue.push(base.Input.Down(1, 1));
+        self.queue.push(base.Input.Move((from.x + to.x) / 2.0, (from.y + to.y) / 2.0));
+        self.queue.push(base.Input.Move(to.x, to.y));
+        self.queue.push(base.Input.Up(1));
+    }
+
+    func scroll_on(mut self, name: str, by: float) {
+        p = self.middle(name);
+        self.queue.push(base.Input.Move(p.x, p.y));
+        self.queue.push(base.Input.Wheel(0.0, by));
+    }
+
+    func type_text(mut self, text: str) {
+        self.queue.push(base.Input.Text(String.from(text)));
+    }
+
+    func compose_text(mut self, text: str, at: int) {
+        self.queue.push(base.Input.Compose(String.from(text), at));
+    }
+
+    func press(mut self, key: str) {
+        self.queue.push(base.Input.Key(key_of(key)));
+    }
+
+    func drop_file(mut self, name: str, file: str) {
+        p = self.middle(name);
+        self.queue.push(base.Input.Move(p.x, p.y));
+        self.queue.push(base.Input.File(String.from(file)));
+    }
+
+    // what the person picked in a file dialog, nothing when it was closed
+    func answer(mut self, name: str, files: &Vec[str]) {
+        mut said = String.from(name);
+        for f in files {
+            said.push("\n");
+            said.push(f);
+        }
+        self.answers.push(said);
+        self.again = 2;
+    }
+
+    func close_window(mut self) {
+        self.queue.push(base.Input.Close);
+    }
+
+    // time goes by, for tips and animations
+    func pass(mut self, ms: int) {
+        self.now += ms;
+    }
+
+    // true while something moves or was not looked at yet
+    func is_busy(&self) -> bool {
+        return len(self.queue) > 0 || self.again > 0;
+    }
+
+    // what the last frame looked like, as a png
+    func picture_to(mut self, file: str, surface: int = 0) -> Result[int, String] {
+        ikwid {
+            s = sdl.SDL_RenderReadPixels(self.surfaces[surface].renderer, ptr_from(0));
+            if uint(s) == 0 {
+                return Err(from_c(sdl.SDL_GetError()));
+            }
+            ok = sdl.SDL_SavePNG(s, file);
+            sdl.SDL_DestroySurface(s);
+            return if ok { Ok(0) } else { Err(from_c(sdl.SDL_GetError())) };
+        }
+    }
+}

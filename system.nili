@@ -1,0 +1,394 @@
+// what the system does for a program: windows, file dialogs, the tray, links
+import base;
+import draw;
+import fonts;
+import icons;
+import sdl;
+import theme;
+import widgets;
+
+pub trait System {}
+
+func no_window() -> *sdl.SDL_Window {
+    return ptr_from(0);
+}
+
+// a file dialog says something, maybe on another thread. data is the number of the event and the name of the question
+extern func sealkit_files(data: *u8, files: **u8, filter: i32) {
+    ikwid {
+        said = from_c(data);
+        sdl.SDL_free(data);
+        cut = said.find(" ").unwrap_or(0);
+        mut out = String.from(said.slice(cut + 1, len(said)));
+        if uint(files) != 0 {
+            mut i = 0;
+            while uint(files.offset(i).read()) != 0 {
+                out.push("\n");
+                out.push(from_c(files.offset(i).read()));
+                i += 1;
+            }
+        }
+        send(parse_int(said.slice(0, cut)).unwrap_or(0), out);
+    }
+}
+
+extern func sealkit_tray(data: *u8, entry: *sdl.SDL_TrayEntry) {
+    ikwid {
+        said = from_c(data);
+        cut = said.find(" ").unwrap_or(0);
+        send(parse_int(said.slice(0, cut)).unwrap_or(0), f"tray\n{said.slice(cut + 1, len(said))}");
+    }
+}
+
+ikwid func send(event: int, text: str) {
+    mut e = sdl.SDL_Event { user: sdl.SDL_UserEvent { type_: u32(event), code: 1000, data1: sdl.SDL_strdup(text) } };
+    sdl.SDL_PushEvent(ptr_to(e));
+}
+
+impl System for base.Ui {
+    // ---- windows
+
+    // one more window: if ui.window("Settings", &mut open) { ...; ui.end(); }
+    func window(mut self, title: str, open: &mut bool, width: int = 480, height: int = 360) -> bool {
+        if !*open {
+            return false;
+        }
+        id = max(fonts.hash(977, title), 1000000);
+        mut at = -1;
+        for i, s in &self.surfaces {
+            if s.id == id {
+                at = i;
+            }
+        }
+        if at < 0 {
+            at = self.add_window(id, title, width, height);
+            self.again = 2;
+        }
+        if self.surfaces[at].close {
+            self.surfaces[at].close = false;
+            *open = false;
+            self.again = 2;
+            return false;
+        }
+        self.surfaces[at].used = true;
+        self.here = at;
+        self.fonts.scale = self.surfaces[at].scale;
+        self.open_root(at);
+        return true;
+    }
+
+    func window_of(&self) -> *sdl.SDL_Window {
+        return self.surfaces[self.here].window;
+    }
+
+    // the person wants to close the window. ui.keep_open() stops that for now, to ask about a file that isn't saved
+    func close_asked(&self) -> bool {
+        return self.leaving;
+    }
+
+    func keep_open(mut self) {
+        self.stay = true;
+    }
+
+    func quit(mut self) {
+        self.over = true;
+        self.again = 2;
+    }
+
+    func width(&self) -> int {
+        return int(self.surfaces[self.here].w);
+    }
+
+    func height(&self) -> int {
+        return int(self.surfaces[self.here].h);
+    }
+
+    func set_title(mut self, title: str) {
+        i = self.here;
+        if self.surfaces[i].title == title {
+            return;
+        }
+        self.surfaces[i].title = String.from(title);
+        ikwid {
+            sdl.SDL_SetWindowTitle(self.window_of(), title);
+        }
+    }
+
+    func set_icon(mut self, file: str) -> bool {
+        if self.icon_file == file {
+            return true;
+        }
+        ikwid {
+            s = sdl.SDL_LoadSurface(file);
+            if uint(s) == 0 {
+                return false;
+            }
+            sdl.SDL_SetWindowIcon(self.window_of(), s);
+            sdl.SDL_DestroySurface(s);
+        }
+        self.icon_file = String.from(file);
+        return true;
+    }
+
+    func min_size(mut self, width: int, height: int) {
+        s = &self.surfaces[self.here];
+        k = s.scale / s.density;
+        w = i32(int(float(width) * k));
+        h = i32(int(float(height) * k));
+        ikwid {
+            sdl.SDL_SetWindowMinimumSize(self.window_of(), w, h);
+        }
+    }
+
+    func fullscreen(&self) -> bool {
+        ikwid {
+            return sdl.SDL_GetWindowFlags(self.window_of()) & uint(sdl.SDL_WINDOW_FULLSCREEN) != 0;
+        }
+    }
+
+    func set_fullscreen(mut self, on: bool) {
+        ikwid {
+            sdl.SDL_SetWindowFullscreen(self.window_of(), on);
+        }
+    }
+
+    func maximize(mut self) {
+        ikwid {
+            sdl.SDL_MaximizeWindow(self.window_of());
+        }
+    }
+
+    func minimize(mut self) {
+        ikwid {
+            sdl.SDL_MinimizeWindow(self.window_of());
+        }
+    }
+
+    func stay_on_top(mut self, on: bool) {
+        ikwid {
+            sdl.SDL_SetWindowAlwaysOnTop(self.window_of(), on);
+        }
+    }
+
+    // makes the window blink in the task bar until somebody looks
+    func call_attention(mut self) {
+        ikwid {
+            sdl.SDL_FlashWindow(self.window_of(), sdl.SDL_FLASH_UNTIL_FOCUSED);
+        }
+    }
+
+    // ---- looks
+
+    // a theme the program picks stays, until ui.follow_system()
+    func set_theme(mut self, t: theme.Theme) {
+        self.theme = t;
+        self.follow = false;
+        self.again = 2;
+    }
+
+    func set_dark(mut self, on: bool) {
+        if self.theme.dark == on {
+            return;
+        }
+        mut t = if on { theme.dark() } else { theme.light() };
+        t.size = self.theme.size;
+        t.animations = self.theme.animations;
+        self.set_theme(t);
+    }
+
+    func is_dark(&self) -> bool {
+        return self.theme.dark;
+    }
+
+    func follow_system(mut self) {
+        self.follow = true;
+        self.queue.push(base.Input.Theme);
+    }
+
+    // everything bigger or smaller, 1.0 is as it was
+    func set_zoom(mut self, zoom: float) {
+        z = zoom.clamp(0.5, 4.0);
+        if z == self.zoom {
+            return;
+        }
+        self.zoom = z;
+        self.queue.push(base.Input.Resize);
+    }
+
+    // the words sealkit has itself: "en" or "tr". for others fill ui.words
+    func set_language(mut self, code: str) -> bool {
+        match code {
+            "en" => { self.words = base.english(); }
+            "tr" => { self.words = base.turkish(); }
+            _ => { return false; }
+        }
+        self.again = 2;
+        return true;
+    }
+
+    // font files for the text and for code. "" leaves one as it is
+    func set_fonts(mut self, text: str = "", code: str = "") {
+        self.fonts.own(text, code);
+        self.again = 2;
+    }
+
+    // ---- questions the system asks
+
+    // the answer comes in a later frame, ask ui.chosen() with the same name. kinds are like "Pictures: png jpg"
+    func ask_open(mut self, name: str, kinds: &Vec[str] = &Vec.new(), many: bool = false, folder: str = "") {
+        self.ask_files(name, 0, kinds, many, folder);
+    }
+
+    func ask_save(mut self, name: str, kinds: &Vec[str] = &Vec.new(), file: str = "") {
+        self.ask_files(name, 1, kinds, false, file);
+    }
+
+    func ask_folder(mut self, name: str, folder: str = "") {
+        self.ask_files(name, 2, &Vec.new(), false, folder);
+    }
+
+    func ask_files(mut self, name: str, what: int, kinds: &Vec[str], many: bool, start: str) {
+        if self.headless {
+            return;
+        }
+        ikwid {
+            // these stay in memory, the dialog may read them after this function
+            mut filters: *sdl.SDL_DialogFileFilter = ptr_from(0);
+            if len(kinds) > 0 {
+                filters = ptr_from(uint(sdl.SDL_malloc(size_of(sdl.SDL_DialogFileFilter) * uint(len(kinds)))));
+                for i, k in kinds {
+                    let (title, ends) = k.split_once(":").unwrap_or((String.from(k), String.from("*")));
+                    filters.offset(i).write(sdl.SDL_DialogFileFilter { name: sdl.SDL_strdup(title.trim()), pattern: sdl.SDL_strdup(ends.trim().replace(" ", ";")) });
+                }
+            }
+            data = sdl.SDL_strdup(f"{self.event} {name}");
+            at: *u8 = if len(start) > 0 { sdl.SDL_strdup(start) } else { ptr_from(0) };
+            w = self.window_of();
+            if what == 0 {
+                sdl.SDL_ShowOpenFileDialog(sealkit_files, data, w, filters, i32(len(kinds)), at, many);
+            } else if what == 1 {
+                sdl.SDL_ShowSaveFileDialog(sealkit_files, data, w, filters, i32(len(kinds)), at);
+            } else {
+                sdl.SDL_ShowOpenFolderDialog(sealkit_files, data, w, at, many);
+            }
+        }
+    }
+
+    // the files that were picked for this name, once. an empty list when the person changed their mind
+    func chosen(mut self, name: str) -> Option[Vec[String]] {
+        for i in 0..len(self.answers) {
+            mut parts = self.answers[i].split("\n");
+            if parts[0] == name {
+                self.answers.remove(i);
+                parts.remove(0);
+                self.again = 2;
+                return Some(parts);
+            }
+        }
+        return None;
+    }
+
+    // a small window of the system with a text and ok, it waits. for when nothing else works anymore
+    func message(mut self, title: str, text: str, error: bool = false) {
+        if self.headless {
+            return;
+        }
+        ikwid {
+            sdl.SDL_ShowSimpleMessageBox(if error { sdl.SDL_MESSAGEBOX_ERROR } else { sdl.SDL_MESSAGEBOX_INFORMATION }, title, text, self.window_of());
+        }
+    }
+
+    // a web page, a mail address or a file, with whatever opens it
+    func open_url(mut self, address: str) -> bool {
+        if self.headless {
+            return true;
+        }
+        ikwid {
+            return sdl.SDL_OpenURL(address);
+        }
+    }
+
+    // ---- the tray
+
+    // an icon next to the clock with a menu, "-" is a line. say it in every frame. false when there is no tray
+    func tray(mut self, tip: str, items: &Vec[str], file: str = "") -> bool {
+        all = items.map(func(i: &str) -> String { return String.from(*i); }).join("\n");
+        if self.headless || (self.tray_now.raw != 0 && self.tray_now.items == all) {
+            return self.tray_now.raw != 0;
+        }
+        if self.tray_now.raw == 0 && self.tray_now.items == all && len(items) > 0 {
+            // it didn't work the first time
+            return false;
+        }
+        ikwid {
+            if self.tray_now.raw != 0 {
+                sdl.SDL_DestroyTray(ptr_from(self.tray_now.raw));
+            }
+            self.tray_now.entries.clear();
+            self.tray_now.items = all;
+            mut s: *sdl.SDL_Surface = ptr_from(0);
+            if len(file) > 0 {
+                s = sdl.SDL_LoadSurface(file);
+            }
+            if uint(s) == 0 {
+                s = self.icon_surface(icons.Icon.Seal, 32);
+            }
+            t = sdl.SDL_CreateTray(s, tip);
+            sdl.SDL_DestroySurface(s);
+            self.tray_now.raw = uint(t);
+            if uint(t) == 0 {
+                return false;
+            }
+            menu = sdl.SDL_CreateTrayMenu(t);
+            for item in items {
+                if item == "-" {
+                    sdl.SDL_InsertTrayEntryAt(menu, -1, ptr_from(0), 0);
+                    continue;
+                }
+                // a box in front makes one that can be checked
+                check = item.starts_with("[ ] ") || item.starts_with("[x] ");
+                name = String.from(item.slice(if check { 4 } else { 0 }, len(item)));
+                e = sdl.SDL_InsertTrayEntryAt(menu, -1, name, if item.starts_with("[x] ") { sdl.SDL_TRAYENTRY_CHECKBOX | sdl.SDL_TRAYENTRY_CHECKED } else if check { sdl.SDL_TRAYENTRY_CHECKBOX } else { sdl.SDL_TRAYENTRY_BUTTON });
+                sdl.SDL_SetTrayEntryCallback(e, sealkit_tray, sdl.SDL_strdup(f"{self.event} {name}"));
+                self.tray_now.entries.insert(name.clone(), uint(e));
+            }
+        }
+        return true;
+    }
+
+    // the item of the tray that was picked, once
+    func tray_picked(mut self) -> Option[String] {
+        if let Some(parts) = self.chosen("tray") {
+            return Some(parts[0].clone());
+        }
+        return None;
+    }
+
+    func tray_checked(&self, item: str) -> bool {
+        if let Some(e) = self.tray_now.entries.get(item) {
+            ikwid {
+                return sdl.SDL_GetTrayEntryChecked(ptr_from(e));
+            }
+        }
+        return false;
+    }
+
+    // an icon as a picture, for places the system paints
+    func icon_surface(&self, icon: icons.Icon, size: int) -> *sdl.SDL_Surface {
+        ikwid {
+            s = sdl.SDL_CreateSurface(i32(size), i32(size), sdl.SDL_PIXELFORMAT_RGBA32);
+            r = sdl.SDL_CreateSoftwareRenderer(s);
+            sdl.SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+            sdl.SDL_RenderClear(r);
+            mut p = draw.painter();
+            all = draw.Rect { x: 0.0, y: 0.0, w: float(size), h: float(size) };
+            p.clip(all);
+            p.rect(all, float(size) * 0.22, draw.rgb(0x0b6fb0));
+            icons.paint(&mut p, icon, float(size) * 0.12, float(size) * 0.12, float(size) * 0.76, draw.rgb(0xffffff));
+            p.show(r);
+            sdl.SDL_RenderPresent(r);
+            sdl.SDL_DestroyRenderer(r);
+            return s;
+        }
+    }
+}

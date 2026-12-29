@@ -1,0 +1,1053 @@
+// made by nili bind accesskit.h, version 0.24.0
+
+pub type enum_accesskit_action = i32;
+
+pub type accesskit_action = u8;
+
+pub type enum_accesskit_aria_current = i32;
+
+pub type accesskit_aria_current = u8;
+
+pub type enum_accesskit_auto_complete = i32;
+
+pub type accesskit_auto_complete = u8;
+
+pub type enum_accesskit_has_popup = i32;
+
+pub type accesskit_has_popup = u8;
+
+pub type enum_accesskit_invalid = i32;
+
+pub type accesskit_invalid = u8;
+
+pub type enum_accesskit_list_style = i32;
+
+pub type accesskit_list_style = u8;
+
+pub type enum_accesskit_live = i32;
+
+pub type accesskit_live = u8;
+
+pub type enum_accesskit_orientation = i32;
+
+pub type accesskit_orientation = u8;
+
+pub type enum_accesskit_role = i32;
+
+pub type accesskit_role = u8;
+
+pub type enum_accesskit_scroll_hint = i32;
+
+pub type accesskit_scroll_hint = u8;
+
+pub type enum_accesskit_scroll_unit = i32;
+
+pub type accesskit_scroll_unit = u8;
+
+pub type enum_accesskit_sort_direction = i32;
+
+pub type accesskit_sort_direction = u8;
+
+pub type enum_accesskit_text_align = i32;
+
+pub type accesskit_text_align = u8;
+
+pub type enum_accesskit_text_decoration_style = i32;
+
+pub type accesskit_text_decoration_style = u8;
+
+pub type enum_accesskit_text_direction = i32;
+
+pub type accesskit_text_direction = u8;
+
+pub type enum_accesskit_toggled = i32;
+
+pub type accesskit_toggled = u8;
+
+pub type enum_accesskit_vertical_offset = i32;
+
+pub type accesskit_vertical_offset = u8;
+
+pub type accesskit_node_id = uint;
+
+pub type accesskit_action_data_Tag = i32;
+
+pub type accesskit_tree_update_factory_userdata = *u8;
+
+pub type accesskit_tree_update_factory = extern func(accesskit_tree_update_factory_userdata) -> *accesskit_tree_update;
+
+pub type accesskit_activation_handler_callback = extern func(*u8) -> *accesskit_tree_update;
+
+pub type accesskit_action_handler_callback = extern func(*accesskit_action_request, *u8);
+
+pub type accesskit_deactivation_handler_callback = extern func(*u8);
+
+pub struct accesskit_tree_id {
+    bytes: [u8; 16] = [0; 16],
+}
+
+pub struct accesskit_node_ids {
+    length: uint = 0,
+    values: *accesskit_node_id = ptr_from(0),
+}
+
+pub struct accesskit_opt_node_id {
+    has_value: bool = false,
+    value: accesskit_node_id = 0,
+}
+
+pub struct accesskit_opt_tree_id {
+    has_value: bool = false,
+    value: accesskit_tree_id = accesskit_tree_id {},
+}
+
+pub struct accesskit_opt_double {
+    has_value: bool = false,
+    value: float = 0.0,
+}
+
+pub struct accesskit_opt_float {
+    has_value: bool = false,
+    value: f32 = 0.0,
+}
+
+pub struct accesskit_opt_index {
+    has_value: bool = false,
+    value: uint = 0,
+}
+
+pub struct accesskit_color {
+    red: u8 = 0,
+    green: u8 = 0,
+    blue: u8 = 0,
+    alpha: u8 = 0,
+}
+
+pub struct accesskit_opt_color {
+    has_value: bool = false,
+    value: accesskit_color = accesskit_color {},
+}
+
+pub struct accesskit_text_decoration {
+    style: accesskit_text_decoration_style = 0,
+    color: accesskit_color = accesskit_color {},
+}
+
+pub struct accesskit_opt_text_decoration {
+    has_value: bool = false,
+    value: accesskit_text_decoration = accesskit_text_decoration {},
+}
+
+pub struct accesskit_lengths {
+    length: uint = 0,
+    values: *u8 = ptr_from(0),
+}
+
+pub struct accesskit_opt_coords {
+    has_value: bool = false,
+    length: uint = 0,
+    values: *f32 = ptr_from(0),
+}
+
+pub struct accesskit_opt_bool {
+    has_value: bool = false,
+    value: bool = false,
+}
+
+pub struct accesskit_opt_invalid {
+    has_value: bool = false,
+    value: accesskit_invalid = 0,
+}
+
+pub struct accesskit_opt_toggled {
+    has_value: bool = false,
+    value: accesskit_toggled = 0,
+}
+
+pub struct accesskit_opt_live {
+    has_value: bool = false,
+    value: accesskit_live = 0,
+}
+
+pub struct accesskit_opt_text_direction {
+    has_value: bool = false,
+    value: accesskit_text_direction = 0,
+}
+
+pub struct accesskit_opt_orientation {
+    has_value: bool = false,
+    value: accesskit_orientation = 0,
+}
+
+pub struct accesskit_opt_sort_direction {
+    has_value: bool = false,
+    value: accesskit_sort_direction = 0,
+}
+
+pub struct accesskit_opt_aria_current {
+    has_value: bool = false,
+    value: accesskit_aria_current = 0,
+}
+
+pub struct accesskit_opt_auto_complete {
+    has_value: bool = false,
+    value: accesskit_auto_complete = 0,
+}
+
+pub struct accesskit_opt_has_popup {
+    has_value: bool = false,
+    value: accesskit_has_popup = 0,
+}
+
+pub struct accesskit_opt_list_style {
+    has_value: bool = false,
+    value: accesskit_list_style = 0,
+}
+
+pub struct accesskit_opt_text_align {
+    has_value: bool = false,
+    value: accesskit_text_align = 0,
+}
+
+pub struct accesskit_opt_vertical_offset {
+    has_value: bool = false,
+    value: accesskit_vertical_offset = 0,
+}
+
+pub struct accesskit_affine {
+    _0: [float; 6] = [0.0; 6],
+}
+
+pub struct accesskit_rect {
+    x0: float = 0.0,
+    y0: float = 0.0,
+    x1: float = 0.0,
+    y1: float = 0.0,
+}
+
+pub struct accesskit_opt_rect {
+    has_value: bool = false,
+    value: accesskit_rect = accesskit_rect {},
+}
+
+pub struct accesskit_text_position {
+    node: accesskit_node_id = 0,
+    character_index: uint = 0,
+}
+
+pub struct accesskit_text_selection {
+    anchor: accesskit_text_position = accesskit_text_position {},
+    focus: accesskit_text_position = accesskit_text_position {},
+}
+
+pub struct accesskit_opt_text_selection {
+    has_value: bool = false,
+    value: accesskit_text_selection = accesskit_text_selection {},
+}
+
+pub struct accesskit_vec2 {
+    x: float = 0.0,
+    y: float = 0.0,
+}
+
+pub struct accesskit_point {
+    x: float = 0.0,
+    y: float = 0.0,
+}
+
+pub struct accesskit_size {
+    width: float = 0.0,
+    height: float = 0.0,
+}
+
+pub struct accesskit_custom_actions {
+    length: uint = 0,
+    values: **accesskit_custom_action = ptr_from(0),
+}
+
+pub struct accesskit_action_data_anon0_anon0 {
+    custom_action: i32 = 0,
+}
+
+pub struct accesskit_action_data_anon0_anon1 {
+    value: *u8 = ptr_from(0),
+}
+
+pub struct accesskit_action_data_anon0_anon2 {
+    numeric_value: float = 0.0,
+}
+
+pub struct accesskit_action_data_anon0_anon3 {
+    scroll_unit: accesskit_scroll_unit = 0,
+}
+
+pub struct accesskit_action_data_anon0_anon4 {
+    scroll_hint: accesskit_scroll_hint = 0,
+}
+
+pub struct accesskit_action_data_anon0_anon5 {
+    scroll_to_point: accesskit_point = accesskit_point {},
+}
+
+pub struct accesskit_action_data_anon0_anon6 {
+    set_scroll_offset: accesskit_point = accesskit_point {},
+}
+
+pub struct accesskit_action_data_anon0_anon7 {
+    set_text_selection: accesskit_text_selection = accesskit_text_selection {},
+}
+
+pub struct accesskit_action_data_anon0 union {
+    anon0: accesskit_action_data_anon0_anon0,
+    anon1: accesskit_action_data_anon0_anon1,
+    anon2: accesskit_action_data_anon0_anon2,
+    anon3: accesskit_action_data_anon0_anon3,
+    anon4: accesskit_action_data_anon0_anon4,
+    anon5: accesskit_action_data_anon0_anon5,
+    anon6: accesskit_action_data_anon0_anon6,
+    anon7: accesskit_action_data_anon0_anon7,
+}
+
+pub struct accesskit_action_data {
+    tag: accesskit_action_data_Tag = 0,
+    anon0: accesskit_action_data_anon0 = accesskit_action_data_anon0 { anon7: accesskit_action_data_anon0_anon7 {} },
+}
+
+pub struct accesskit_opt_action_data {
+    has_value: bool = false,
+    value: accesskit_action_data = accesskit_action_data {},
+}
+
+pub struct accesskit_action_request {
+    action: accesskit_action = 0,
+    target_tree: accesskit_tree_id = accesskit_tree_id {},
+    target_node: accesskit_node_id = 0,
+    data: accesskit_opt_action_data = accesskit_opt_action_data {},
+}
+
+pub struct accesskit_custom_action {}
+
+pub struct accesskit_node {}
+
+pub struct accesskit_tree_info {}
+
+pub struct accesskit_tree_update {}
+
+pub struct accesskit_unix_adapter {}
+
+pub ACCESSKIT_ACTION_CLICK: enum_accesskit_action = 0;
+pub ACCESSKIT_ACTION_FOCUS: enum_accesskit_action = 1;
+pub ACCESSKIT_ACTION_BLUR: enum_accesskit_action = 2;
+pub ACCESSKIT_ACTION_COLLAPSE: enum_accesskit_action = 3;
+pub ACCESSKIT_ACTION_EXPAND: enum_accesskit_action = 4;
+pub ACCESSKIT_ACTION_CUSTOM_ACTION: enum_accesskit_action = 5;
+pub ACCESSKIT_ACTION_DECREMENT: enum_accesskit_action = 6;
+pub ACCESSKIT_ACTION_INCREMENT: enum_accesskit_action = 7;
+pub ACCESSKIT_ACTION_HIDE_TOOLTIP: enum_accesskit_action = 8;
+pub ACCESSKIT_ACTION_SHOW_TOOLTIP: enum_accesskit_action = 9;
+pub ACCESSKIT_ACTION_REPLACE_SELECTED_TEXT: enum_accesskit_action = 10;
+pub ACCESSKIT_ACTION_SCROLL_DOWN: enum_accesskit_action = 11;
+pub ACCESSKIT_ACTION_SCROLL_LEFT: enum_accesskit_action = 12;
+pub ACCESSKIT_ACTION_SCROLL_RIGHT: enum_accesskit_action = 13;
+pub ACCESSKIT_ACTION_SCROLL_UP: enum_accesskit_action = 14;
+pub ACCESSKIT_ACTION_SCROLL_INTO_VIEW: enum_accesskit_action = 15;
+pub ACCESSKIT_ACTION_SCROLL_TO_POINT: enum_accesskit_action = 16;
+pub ACCESSKIT_ACTION_SET_SCROLL_OFFSET: enum_accesskit_action = 17;
+pub ACCESSKIT_ACTION_SET_TEXT_SELECTION: enum_accesskit_action = 18;
+pub ACCESSKIT_ACTION_SET_SEQUENTIAL_FOCUS_NAVIGATION_STARTING_POINT: enum_accesskit_action = 19;
+pub ACCESSKIT_ACTION_SET_VALUE: enum_accesskit_action = 20;
+pub ACCESSKIT_ACTION_SHOW_CONTEXT_MENU: enum_accesskit_action = 21;
+pub ACCESSKIT_ARIA_CURRENT_FALSE: enum_accesskit_aria_current = 0;
+pub ACCESSKIT_ARIA_CURRENT_TRUE: enum_accesskit_aria_current = 1;
+pub ACCESSKIT_ARIA_CURRENT_PAGE: enum_accesskit_aria_current = 2;
+pub ACCESSKIT_ARIA_CURRENT_STEP: enum_accesskit_aria_current = 3;
+pub ACCESSKIT_ARIA_CURRENT_LOCATION: enum_accesskit_aria_current = 4;
+pub ACCESSKIT_ARIA_CURRENT_DATE: enum_accesskit_aria_current = 5;
+pub ACCESSKIT_ARIA_CURRENT_TIME: enum_accesskit_aria_current = 6;
+pub ACCESSKIT_AUTO_COMPLETE_INLINE: enum_accesskit_auto_complete = 0;
+pub ACCESSKIT_AUTO_COMPLETE_LIST: enum_accesskit_auto_complete = 1;
+pub ACCESSKIT_AUTO_COMPLETE_BOTH: enum_accesskit_auto_complete = 2;
+pub ACCESSKIT_HAS_POPUP_MENU: enum_accesskit_has_popup = 0;
+pub ACCESSKIT_HAS_POPUP_LISTBOX: enum_accesskit_has_popup = 1;
+pub ACCESSKIT_HAS_POPUP_TREE: enum_accesskit_has_popup = 2;
+pub ACCESSKIT_HAS_POPUP_GRID: enum_accesskit_has_popup = 3;
+pub ACCESSKIT_HAS_POPUP_DIALOG: enum_accesskit_has_popup = 4;
+pub ACCESSKIT_INVALID_TRUE: enum_accesskit_invalid = 0;
+pub ACCESSKIT_INVALID_GRAMMAR: enum_accesskit_invalid = 1;
+pub ACCESSKIT_INVALID_SPELLING: enum_accesskit_invalid = 2;
+pub ACCESSKIT_LIST_STYLE_CIRCLE: enum_accesskit_list_style = 0;
+pub ACCESSKIT_LIST_STYLE_DISC: enum_accesskit_list_style = 1;
+pub ACCESSKIT_LIST_STYLE_IMAGE: enum_accesskit_list_style = 2;
+pub ACCESSKIT_LIST_STYLE_NUMERIC: enum_accesskit_list_style = 3;
+pub ACCESSKIT_LIST_STYLE_SQUARE: enum_accesskit_list_style = 4;
+pub ACCESSKIT_LIST_STYLE_OTHER: enum_accesskit_list_style = 5;
+pub ACCESSKIT_LIVE_OFF: enum_accesskit_live = 0;
+pub ACCESSKIT_LIVE_POLITE: enum_accesskit_live = 1;
+pub ACCESSKIT_LIVE_ASSERTIVE: enum_accesskit_live = 2;
+pub ACCESSKIT_ORIENTATION_HORIZONTAL: enum_accesskit_orientation = 0;
+pub ACCESSKIT_ORIENTATION_VERTICAL: enum_accesskit_orientation = 1;
+pub ACCESSKIT_ROLE_UNKNOWN: enum_accesskit_role = 0;
+pub ACCESSKIT_ROLE_TEXT_RUN: enum_accesskit_role = 1;
+pub ACCESSKIT_ROLE_CELL: enum_accesskit_role = 2;
+pub ACCESSKIT_ROLE_LABEL: enum_accesskit_role = 3;
+pub ACCESSKIT_ROLE_IMAGE: enum_accesskit_role = 4;
+pub ACCESSKIT_ROLE_LINK: enum_accesskit_role = 5;
+pub ACCESSKIT_ROLE_ROW: enum_accesskit_role = 6;
+pub ACCESSKIT_ROLE_LIST_ITEM: enum_accesskit_role = 7;
+pub ACCESSKIT_ROLE_LIST_MARKER: enum_accesskit_role = 8;
+pub ACCESSKIT_ROLE_TREE_ITEM: enum_accesskit_role = 9;
+pub ACCESSKIT_ROLE_LIST_BOX_OPTION: enum_accesskit_role = 10;
+pub ACCESSKIT_ROLE_MENU_ITEM: enum_accesskit_role = 11;
+pub ACCESSKIT_ROLE_MENU_LIST_OPTION: enum_accesskit_role = 12;
+pub ACCESSKIT_ROLE_PARAGRAPH: enum_accesskit_role = 13;
+pub ACCESSKIT_ROLE_GENERIC_CONTAINER: enum_accesskit_role = 14;
+pub ACCESSKIT_ROLE_CHECK_BOX: enum_accesskit_role = 15;
+pub ACCESSKIT_ROLE_RADIO_BUTTON: enum_accesskit_role = 16;
+pub ACCESSKIT_ROLE_TEXT_INPUT: enum_accesskit_role = 17;
+pub ACCESSKIT_ROLE_BUTTON: enum_accesskit_role = 18;
+pub ACCESSKIT_ROLE_DEFAULT_BUTTON: enum_accesskit_role = 19;
+pub ACCESSKIT_ROLE_PANE: enum_accesskit_role = 20;
+pub ACCESSKIT_ROLE_ROW_HEADER: enum_accesskit_role = 21;
+pub ACCESSKIT_ROLE_COLUMN_HEADER: enum_accesskit_role = 22;
+pub ACCESSKIT_ROLE_ROW_GROUP: enum_accesskit_role = 23;
+pub ACCESSKIT_ROLE_LIST: enum_accesskit_role = 24;
+pub ACCESSKIT_ROLE_TABLE: enum_accesskit_role = 25;
+pub ACCESSKIT_ROLE_LAYOUT_TABLE_CELL: enum_accesskit_role = 26;
+pub ACCESSKIT_ROLE_LAYOUT_TABLE_ROW: enum_accesskit_role = 27;
+pub ACCESSKIT_ROLE_LAYOUT_TABLE: enum_accesskit_role = 28;
+pub ACCESSKIT_ROLE_SWITCH: enum_accesskit_role = 29;
+pub ACCESSKIT_ROLE_MENU: enum_accesskit_role = 30;
+pub ACCESSKIT_ROLE_MULTILINE_TEXT_INPUT: enum_accesskit_role = 31;
+pub ACCESSKIT_ROLE_SEARCH_INPUT: enum_accesskit_role = 32;
+pub ACCESSKIT_ROLE_DATE_INPUT: enum_accesskit_role = 33;
+pub ACCESSKIT_ROLE_DATE_TIME_INPUT: enum_accesskit_role = 34;
+pub ACCESSKIT_ROLE_WEEK_INPUT: enum_accesskit_role = 35;
+pub ACCESSKIT_ROLE_MONTH_INPUT: enum_accesskit_role = 36;
+pub ACCESSKIT_ROLE_TIME_INPUT: enum_accesskit_role = 37;
+pub ACCESSKIT_ROLE_EMAIL_INPUT: enum_accesskit_role = 38;
+pub ACCESSKIT_ROLE_NUMBER_INPUT: enum_accesskit_role = 39;
+pub ACCESSKIT_ROLE_PASSWORD_INPUT: enum_accesskit_role = 40;
+pub ACCESSKIT_ROLE_PHONE_NUMBER_INPUT: enum_accesskit_role = 41;
+pub ACCESSKIT_ROLE_URL_INPUT: enum_accesskit_role = 42;
+pub ACCESSKIT_ROLE_ABBR: enum_accesskit_role = 43;
+pub ACCESSKIT_ROLE_ALERT: enum_accesskit_role = 44;
+pub ACCESSKIT_ROLE_ALERT_DIALOG: enum_accesskit_role = 45;
+pub ACCESSKIT_ROLE_APPLICATION: enum_accesskit_role = 46;
+pub ACCESSKIT_ROLE_ARTICLE: enum_accesskit_role = 47;
+pub ACCESSKIT_ROLE_AUDIO: enum_accesskit_role = 48;
+pub ACCESSKIT_ROLE_BANNER: enum_accesskit_role = 49;
+pub ACCESSKIT_ROLE_BLOCKQUOTE: enum_accesskit_role = 50;
+pub ACCESSKIT_ROLE_CANVAS: enum_accesskit_role = 51;
+pub ACCESSKIT_ROLE_CAPTION: enum_accesskit_role = 52;
+pub ACCESSKIT_ROLE_CARET: enum_accesskit_role = 53;
+pub ACCESSKIT_ROLE_CODE: enum_accesskit_role = 54;
+pub ACCESSKIT_ROLE_COLOR_WELL: enum_accesskit_role = 55;
+pub ACCESSKIT_ROLE_COMBO_BOX: enum_accesskit_role = 56;
+pub ACCESSKIT_ROLE_EDITABLE_COMBO_BOX: enum_accesskit_role = 57;
+pub ACCESSKIT_ROLE_COMPLEMENTARY: enum_accesskit_role = 58;
+pub ACCESSKIT_ROLE_COMMENT: enum_accesskit_role = 59;
+pub ACCESSKIT_ROLE_CONTENT_DELETION: enum_accesskit_role = 60;
+pub ACCESSKIT_ROLE_CONTENT_INSERTION: enum_accesskit_role = 61;
+pub ACCESSKIT_ROLE_CONTENT_INFO: enum_accesskit_role = 62;
+pub ACCESSKIT_ROLE_DEFINITION: enum_accesskit_role = 63;
+pub ACCESSKIT_ROLE_DESCRIPTION_LIST: enum_accesskit_role = 64;
+pub ACCESSKIT_ROLE_DETAILS: enum_accesskit_role = 65;
+pub ACCESSKIT_ROLE_DIALOG: enum_accesskit_role = 66;
+pub ACCESSKIT_ROLE_DISCLOSURE_TRIANGLE: enum_accesskit_role = 67;
+pub ACCESSKIT_ROLE_DOCUMENT: enum_accesskit_role = 68;
+pub ACCESSKIT_ROLE_EMBEDDED_OBJECT: enum_accesskit_role = 69;
+pub ACCESSKIT_ROLE_EMPHASIS: enum_accesskit_role = 70;
+pub ACCESSKIT_ROLE_FEED: enum_accesskit_role = 71;
+pub ACCESSKIT_ROLE_FIGURE_CAPTION: enum_accesskit_role = 72;
+pub ACCESSKIT_ROLE_FIGURE: enum_accesskit_role = 73;
+pub ACCESSKIT_ROLE_FOOTER: enum_accesskit_role = 74;
+pub ACCESSKIT_ROLE_FORM: enum_accesskit_role = 75;
+pub ACCESSKIT_ROLE_GRID: enum_accesskit_role = 76;
+pub ACCESSKIT_ROLE_GRID_CELL: enum_accesskit_role = 77;
+pub ACCESSKIT_ROLE_GROUP: enum_accesskit_role = 78;
+pub ACCESSKIT_ROLE_HEADER: enum_accesskit_role = 79;
+pub ACCESSKIT_ROLE_HEADING: enum_accesskit_role = 80;
+pub ACCESSKIT_ROLE_IFRAME: enum_accesskit_role = 81;
+pub ACCESSKIT_ROLE_IFRAME_PRESENTATIONAL: enum_accesskit_role = 82;
+pub ACCESSKIT_ROLE_IME_CANDIDATE: enum_accesskit_role = 83;
+pub ACCESSKIT_ROLE_KEYBOARD: enum_accesskit_role = 84;
+pub ACCESSKIT_ROLE_LEGEND: enum_accesskit_role = 85;
+pub ACCESSKIT_ROLE_LINE_BREAK: enum_accesskit_role = 86;
+pub ACCESSKIT_ROLE_LIST_BOX: enum_accesskit_role = 87;
+pub ACCESSKIT_ROLE_LOG: enum_accesskit_role = 88;
+pub ACCESSKIT_ROLE_MAIN: enum_accesskit_role = 89;
+pub ACCESSKIT_ROLE_MARK: enum_accesskit_role = 90;
+pub ACCESSKIT_ROLE_MARQUEE: enum_accesskit_role = 91;
+pub ACCESSKIT_ROLE_MATH: enum_accesskit_role = 92;
+pub ACCESSKIT_ROLE_MENU_BAR: enum_accesskit_role = 93;
+pub ACCESSKIT_ROLE_MENU_ITEM_CHECK_BOX: enum_accesskit_role = 94;
+pub ACCESSKIT_ROLE_MENU_ITEM_RADIO: enum_accesskit_role = 95;
+pub ACCESSKIT_ROLE_MENU_LIST_POPUP: enum_accesskit_role = 96;
+pub ACCESSKIT_ROLE_METER: enum_accesskit_role = 97;
+pub ACCESSKIT_ROLE_NAVIGATION: enum_accesskit_role = 98;
+pub ACCESSKIT_ROLE_NOTE: enum_accesskit_role = 99;
+pub ACCESSKIT_ROLE_PLUGIN_OBJECT: enum_accesskit_role = 100;
+pub ACCESSKIT_ROLE_PROGRESS_INDICATOR: enum_accesskit_role = 101;
+pub ACCESSKIT_ROLE_RADIO_GROUP: enum_accesskit_role = 102;
+pub ACCESSKIT_ROLE_REGION: enum_accesskit_role = 103;
+pub ACCESSKIT_ROLE_ROOT_WEB_AREA: enum_accesskit_role = 104;
+pub ACCESSKIT_ROLE_RUBY: enum_accesskit_role = 105;
+pub ACCESSKIT_ROLE_RUBY_ANNOTATION: enum_accesskit_role = 106;
+pub ACCESSKIT_ROLE_SCROLL_BAR: enum_accesskit_role = 107;
+pub ACCESSKIT_ROLE_SCROLL_VIEW: enum_accesskit_role = 108;
+pub ACCESSKIT_ROLE_SEARCH: enum_accesskit_role = 109;
+pub ACCESSKIT_ROLE_SECTION: enum_accesskit_role = 110;
+pub ACCESSKIT_ROLE_SECTION_FOOTER: enum_accesskit_role = 111;
+pub ACCESSKIT_ROLE_SECTION_HEADER: enum_accesskit_role = 112;
+pub ACCESSKIT_ROLE_SLIDER: enum_accesskit_role = 113;
+pub ACCESSKIT_ROLE_SPIN_BUTTON: enum_accesskit_role = 114;
+pub ACCESSKIT_ROLE_SPLITTER: enum_accesskit_role = 115;
+pub ACCESSKIT_ROLE_STATUS: enum_accesskit_role = 116;
+pub ACCESSKIT_ROLE_STRONG: enum_accesskit_role = 117;
+pub ACCESSKIT_ROLE_SUGGESTION: enum_accesskit_role = 118;
+pub ACCESSKIT_ROLE_SVG_ROOT: enum_accesskit_role = 119;
+pub ACCESSKIT_ROLE_TAB: enum_accesskit_role = 120;
+pub ACCESSKIT_ROLE_TAB_LIST: enum_accesskit_role = 121;
+pub ACCESSKIT_ROLE_TAB_PANEL: enum_accesskit_role = 122;
+pub ACCESSKIT_ROLE_TERM: enum_accesskit_role = 123;
+pub ACCESSKIT_ROLE_TIME: enum_accesskit_role = 124;
+pub ACCESSKIT_ROLE_TIMER: enum_accesskit_role = 125;
+pub ACCESSKIT_ROLE_TITLE_BAR: enum_accesskit_role = 126;
+pub ACCESSKIT_ROLE_TOOLBAR: enum_accesskit_role = 127;
+pub ACCESSKIT_ROLE_TOOLTIP: enum_accesskit_role = 128;
+pub ACCESSKIT_ROLE_TREE: enum_accesskit_role = 129;
+pub ACCESSKIT_ROLE_TREE_GRID: enum_accesskit_role = 130;
+pub ACCESSKIT_ROLE_VIDEO: enum_accesskit_role = 131;
+pub ACCESSKIT_ROLE_WEB_VIEW: enum_accesskit_role = 132;
+pub ACCESSKIT_ROLE_WINDOW: enum_accesskit_role = 133;
+pub ACCESSKIT_ROLE_PDF_ACTIONABLE_HIGHLIGHT: enum_accesskit_role = 134;
+pub ACCESSKIT_ROLE_PDF_ROOT: enum_accesskit_role = 135;
+pub ACCESSKIT_ROLE_GRAPHICS_DOCUMENT: enum_accesskit_role = 136;
+pub ACCESSKIT_ROLE_GRAPHICS_OBJECT: enum_accesskit_role = 137;
+pub ACCESSKIT_ROLE_GRAPHICS_SYMBOL: enum_accesskit_role = 138;
+pub ACCESSKIT_ROLE_DOC_ABSTRACT: enum_accesskit_role = 139;
+pub ACCESSKIT_ROLE_DOC_ACKNOWLEDGEMENTS: enum_accesskit_role = 140;
+pub ACCESSKIT_ROLE_DOC_AFTERWORD: enum_accesskit_role = 141;
+pub ACCESSKIT_ROLE_DOC_APPENDIX: enum_accesskit_role = 142;
+pub ACCESSKIT_ROLE_DOC_BACK_LINK: enum_accesskit_role = 143;
+pub ACCESSKIT_ROLE_DOC_BIBLIO_ENTRY: enum_accesskit_role = 144;
+pub ACCESSKIT_ROLE_DOC_BIBLIOGRAPHY: enum_accesskit_role = 145;
+pub ACCESSKIT_ROLE_DOC_BIBLIO_REF: enum_accesskit_role = 146;
+pub ACCESSKIT_ROLE_DOC_CHAPTER: enum_accesskit_role = 147;
+pub ACCESSKIT_ROLE_DOC_COLOPHON: enum_accesskit_role = 148;
+pub ACCESSKIT_ROLE_DOC_CONCLUSION: enum_accesskit_role = 149;
+pub ACCESSKIT_ROLE_DOC_COVER: enum_accesskit_role = 150;
+pub ACCESSKIT_ROLE_DOC_CREDIT: enum_accesskit_role = 151;
+pub ACCESSKIT_ROLE_DOC_CREDITS: enum_accesskit_role = 152;
+pub ACCESSKIT_ROLE_DOC_DEDICATION: enum_accesskit_role = 153;
+pub ACCESSKIT_ROLE_DOC_ENDNOTE: enum_accesskit_role = 154;
+pub ACCESSKIT_ROLE_DOC_ENDNOTES: enum_accesskit_role = 155;
+pub ACCESSKIT_ROLE_DOC_EPIGRAPH: enum_accesskit_role = 156;
+pub ACCESSKIT_ROLE_DOC_EPILOGUE: enum_accesskit_role = 157;
+pub ACCESSKIT_ROLE_DOC_ERRATA: enum_accesskit_role = 158;
+pub ACCESSKIT_ROLE_DOC_EXAMPLE: enum_accesskit_role = 159;
+pub ACCESSKIT_ROLE_DOC_FOOTNOTE: enum_accesskit_role = 160;
+pub ACCESSKIT_ROLE_DOC_FOREWORD: enum_accesskit_role = 161;
+pub ACCESSKIT_ROLE_DOC_GLOSSARY: enum_accesskit_role = 162;
+pub ACCESSKIT_ROLE_DOC_GLOSS_REF: enum_accesskit_role = 163;
+pub ACCESSKIT_ROLE_DOC_INDEX: enum_accesskit_role = 164;
+pub ACCESSKIT_ROLE_DOC_INTRODUCTION: enum_accesskit_role = 165;
+pub ACCESSKIT_ROLE_DOC_NOTE_REF: enum_accesskit_role = 166;
+pub ACCESSKIT_ROLE_DOC_NOTICE: enum_accesskit_role = 167;
+pub ACCESSKIT_ROLE_DOC_PAGE_BREAK: enum_accesskit_role = 168;
+pub ACCESSKIT_ROLE_DOC_PAGE_FOOTER: enum_accesskit_role = 169;
+pub ACCESSKIT_ROLE_DOC_PAGE_HEADER: enum_accesskit_role = 170;
+pub ACCESSKIT_ROLE_DOC_PAGE_LIST: enum_accesskit_role = 171;
+pub ACCESSKIT_ROLE_DOC_PART: enum_accesskit_role = 172;
+pub ACCESSKIT_ROLE_DOC_PREFACE: enum_accesskit_role = 173;
+pub ACCESSKIT_ROLE_DOC_PROLOGUE: enum_accesskit_role = 174;
+pub ACCESSKIT_ROLE_DOC_PULLQUOTE: enum_accesskit_role = 175;
+pub ACCESSKIT_ROLE_DOC_QNA: enum_accesskit_role = 176;
+pub ACCESSKIT_ROLE_DOC_SUBTITLE: enum_accesskit_role = 177;
+pub ACCESSKIT_ROLE_DOC_TIP: enum_accesskit_role = 178;
+pub ACCESSKIT_ROLE_DOC_TOC: enum_accesskit_role = 179;
+pub ACCESSKIT_ROLE_LIST_GRID: enum_accesskit_role = 180;
+pub ACCESSKIT_ROLE_TERMINAL: enum_accesskit_role = 181;
+pub ACCESSKIT_SCROLL_HINT_TOP_LEFT: enum_accesskit_scroll_hint = 0;
+pub ACCESSKIT_SCROLL_HINT_BOTTOM_RIGHT: enum_accesskit_scroll_hint = 1;
+pub ACCESSKIT_SCROLL_HINT_TOP_EDGE: enum_accesskit_scroll_hint = 2;
+pub ACCESSKIT_SCROLL_HINT_BOTTOM_EDGE: enum_accesskit_scroll_hint = 3;
+pub ACCESSKIT_SCROLL_HINT_LEFT_EDGE: enum_accesskit_scroll_hint = 4;
+pub ACCESSKIT_SCROLL_HINT_RIGHT_EDGE: enum_accesskit_scroll_hint = 5;
+pub ACCESSKIT_SCROLL_UNIT_ITEM: enum_accesskit_scroll_unit = 0;
+pub ACCESSKIT_SCROLL_UNIT_PAGE: enum_accesskit_scroll_unit = 1;
+pub ACCESSKIT_SORT_DIRECTION_ASCENDING: enum_accesskit_sort_direction = 0;
+pub ACCESSKIT_SORT_DIRECTION_DESCENDING: enum_accesskit_sort_direction = 1;
+pub ACCESSKIT_SORT_DIRECTION_OTHER: enum_accesskit_sort_direction = 2;
+pub ACCESSKIT_TEXT_ALIGN_LEFT: enum_accesskit_text_align = 0;
+pub ACCESSKIT_TEXT_ALIGN_RIGHT: enum_accesskit_text_align = 1;
+pub ACCESSKIT_TEXT_ALIGN_CENTER: enum_accesskit_text_align = 2;
+pub ACCESSKIT_TEXT_ALIGN_JUSTIFY: enum_accesskit_text_align = 3;
+pub ACCESSKIT_TEXT_DECORATION_STYLE_SOLID: enum_accesskit_text_decoration_style = 0;
+pub ACCESSKIT_TEXT_DECORATION_STYLE_DOTTED: enum_accesskit_text_decoration_style = 1;
+pub ACCESSKIT_TEXT_DECORATION_STYLE_DASHED: enum_accesskit_text_decoration_style = 2;
+pub ACCESSKIT_TEXT_DECORATION_STYLE_DOUBLE: enum_accesskit_text_decoration_style = 3;
+pub ACCESSKIT_TEXT_DECORATION_STYLE_WAVY: enum_accesskit_text_decoration_style = 4;
+pub ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT: enum_accesskit_text_direction = 0;
+pub ACCESSKIT_TEXT_DIRECTION_RIGHT_TO_LEFT: enum_accesskit_text_direction = 1;
+pub ACCESSKIT_TEXT_DIRECTION_TOP_TO_BOTTOM: enum_accesskit_text_direction = 2;
+pub ACCESSKIT_TEXT_DIRECTION_BOTTOM_TO_TOP: enum_accesskit_text_direction = 3;
+pub ACCESSKIT_TOGGLED_FALSE: enum_accesskit_toggled = 0;
+pub ACCESSKIT_TOGGLED_TRUE: enum_accesskit_toggled = 1;
+pub ACCESSKIT_TOGGLED_MIXED: enum_accesskit_toggled = 2;
+pub ACCESSKIT_VERTICAL_OFFSET_SUBSCRIPT: enum_accesskit_vertical_offset = 0;
+pub ACCESSKIT_VERTICAL_OFFSET_SUPERSCRIPT: enum_accesskit_vertical_offset = 1;
+pub ACCESSKIT_ACTION_DATA_CUSTOM_ACTION: accesskit_action_data_Tag = 0;
+pub ACCESSKIT_ACTION_DATA_VALUE: accesskit_action_data_Tag = 1;
+pub ACCESSKIT_ACTION_DATA_NUMERIC_VALUE: accesskit_action_data_Tag = 2;
+pub ACCESSKIT_ACTION_DATA_SCROLL_UNIT: accesskit_action_data_Tag = 3;
+pub ACCESSKIT_ACTION_DATA_SCROLL_HINT: accesskit_action_data_Tag = 4;
+pub ACCESSKIT_ACTION_DATA_SCROLL_TO_POINT: accesskit_action_data_Tag = 5;
+pub ACCESSKIT_ACTION_DATA_SET_SCROLL_OFFSET: accesskit_action_data_Tag = 6;
+pub ACCESSKIT_ACTION_DATA_SET_TEXT_SELECTION: accesskit_action_data_Tag = 7;
+
+pub extern mut ACCESSKIT_TREE_ID_ROOT: accesskit_tree_id;
+pub extern func accesskit_node_role(node: *accesskit_node) -> accesskit_role;
+pub extern func accesskit_node_set_role(node: *accesskit_node, value: accesskit_role);
+pub extern func accesskit_node_supports_action(node: *accesskit_node, action: accesskit_action) -> bool;
+pub extern func accesskit_node_add_action(node: *accesskit_node, action: accesskit_action);
+pub extern func accesskit_node_remove_action(node: *accesskit_node, action: accesskit_action);
+pub extern func accesskit_node_clear_actions(node: *accesskit_node);
+pub extern func accesskit_node_child_supports_action(node: *accesskit_node, action: accesskit_action) -> bool;
+pub extern func accesskit_node_add_child_action(node: *accesskit_node, action: accesskit_action);
+pub extern func accesskit_node_remove_child_action(node: *accesskit_node, action: accesskit_action);
+pub extern func accesskit_node_clear_child_actions(node: *accesskit_node);
+pub extern func accesskit_node_is_hidden(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_hidden(node: *accesskit_node);
+pub extern func accesskit_node_clear_hidden(node: *accesskit_node);
+pub extern func accesskit_node_is_multiselectable(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_multiselectable(node: *accesskit_node);
+pub extern func accesskit_node_clear_multiselectable(node: *accesskit_node);
+pub extern func accesskit_node_is_required(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_required(node: *accesskit_node);
+pub extern func accesskit_node_clear_required(node: *accesskit_node);
+pub extern func accesskit_node_is_visited(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_visited(node: *accesskit_node);
+pub extern func accesskit_node_clear_visited(node: *accesskit_node);
+pub extern func accesskit_node_is_busy(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_busy(node: *accesskit_node);
+pub extern func accesskit_node_clear_busy(node: *accesskit_node);
+pub extern func accesskit_node_is_live_atomic(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_live_atomic(node: *accesskit_node);
+pub extern func accesskit_node_clear_live_atomic(node: *accesskit_node);
+pub extern func accesskit_node_is_modal(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_modal(node: *accesskit_node);
+pub extern func accesskit_node_clear_modal(node: *accesskit_node);
+pub extern func accesskit_node_is_touch_transparent(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_touch_transparent(node: *accesskit_node);
+pub extern func accesskit_node_clear_touch_transparent(node: *accesskit_node);
+pub extern func accesskit_node_is_read_only(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_read_only(node: *accesskit_node);
+pub extern func accesskit_node_clear_read_only(node: *accesskit_node);
+pub extern func accesskit_node_is_disabled(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_disabled(node: *accesskit_node);
+pub extern func accesskit_node_clear_disabled(node: *accesskit_node);
+pub extern func accesskit_node_is_italic(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_italic(node: *accesskit_node);
+pub extern func accesskit_node_clear_italic(node: *accesskit_node);
+pub extern func accesskit_node_clips_children(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_clips_children(node: *accesskit_node);
+pub extern func accesskit_node_clear_clips_children(node: *accesskit_node);
+pub extern func accesskit_node_is_line_breaking_object(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_is_line_breaking_object(node: *accesskit_node);
+pub extern func accesskit_node_clear_is_line_breaking_object(node: *accesskit_node);
+pub extern func accesskit_node_is_page_breaking_object(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_is_page_breaking_object(node: *accesskit_node);
+pub extern func accesskit_node_clear_is_page_breaking_object(node: *accesskit_node);
+pub extern func accesskit_node_is_spelling_error(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_is_spelling_error(node: *accesskit_node);
+pub extern func accesskit_node_clear_is_spelling_error(node: *accesskit_node);
+pub extern func accesskit_node_is_grammar_error(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_is_grammar_error(node: *accesskit_node);
+pub extern func accesskit_node_clear_is_grammar_error(node: *accesskit_node);
+pub extern func accesskit_node_is_search_match(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_is_search_match(node: *accesskit_node);
+pub extern func accesskit_node_clear_is_search_match(node: *accesskit_node);
+pub extern func accesskit_node_is_suggestion(node: *accesskit_node) -> bool;
+pub extern func accesskit_node_set_is_suggestion(node: *accesskit_node);
+pub extern func accesskit_node_clear_is_suggestion(node: *accesskit_node);
+pub extern func accesskit_node_children(node: *accesskit_node) -> accesskit_node_ids;
+pub extern func accesskit_node_set_children(node: *accesskit_node, length: uint, values: *accesskit_node_id);
+pub extern func accesskit_node_push_child(node: *accesskit_node, item: accesskit_node_id);
+pub extern func accesskit_node_clear_children(node: *accesskit_node);
+pub extern func accesskit_node_controls(node: *accesskit_node) -> accesskit_node_ids;
+pub extern func accesskit_node_set_controls(node: *accesskit_node, length: uint, values: *accesskit_node_id);
+pub extern func accesskit_node_push_controlled(node: *accesskit_node, item: accesskit_node_id);
+pub extern func accesskit_node_clear_controls(node: *accesskit_node);
+pub extern func accesskit_node_details(node: *accesskit_node) -> accesskit_node_ids;
+pub extern func accesskit_node_set_details(node: *accesskit_node, length: uint, values: *accesskit_node_id);
+pub extern func accesskit_node_push_detail(node: *accesskit_node, item: accesskit_node_id);
+pub extern func accesskit_node_clear_details(node: *accesskit_node);
+pub extern func accesskit_node_described_by(node: *accesskit_node) -> accesskit_node_ids;
+pub extern func accesskit_node_set_described_by(node: *accesskit_node, length: uint, values: *accesskit_node_id);
+pub extern func accesskit_node_push_described_by(node: *accesskit_node, item: accesskit_node_id);
+pub extern func accesskit_node_clear_described_by(node: *accesskit_node);
+pub extern func accesskit_node_flow_to(node: *accesskit_node) -> accesskit_node_ids;
+pub extern func accesskit_node_set_flow_to(node: *accesskit_node, length: uint, values: *accesskit_node_id);
+pub extern func accesskit_node_push_flow_to(node: *accesskit_node, item: accesskit_node_id);
+pub extern func accesskit_node_clear_flow_to(node: *accesskit_node);
+pub extern func accesskit_node_labelled_by(node: *accesskit_node) -> accesskit_node_ids;
+pub extern func accesskit_node_set_labelled_by(node: *accesskit_node, length: uint, values: *accesskit_node_id);
+pub extern func accesskit_node_push_labelled_by(node: *accesskit_node, item: accesskit_node_id);
+pub extern func accesskit_node_clear_labelled_by(node: *accesskit_node);
+pub extern func accesskit_node_owns(node: *accesskit_node) -> accesskit_node_ids;
+pub extern func accesskit_node_set_owns(node: *accesskit_node, length: uint, values: *accesskit_node_id);
+pub extern func accesskit_node_push_owned(node: *accesskit_node, item: accesskit_node_id);
+pub extern func accesskit_node_clear_owns(node: *accesskit_node);
+pub extern func accesskit_node_radio_group(node: *accesskit_node) -> accesskit_node_ids;
+pub extern func accesskit_node_set_radio_group(node: *accesskit_node, length: uint, values: *accesskit_node_id);
+pub extern func accesskit_node_push_to_radio_group(node: *accesskit_node, item: accesskit_node_id);
+pub extern func accesskit_node_clear_radio_group(node: *accesskit_node);
+pub extern func accesskit_node_active_descendant(node: *accesskit_node) -> accesskit_opt_node_id;
+pub extern func accesskit_node_set_active_descendant(node: *accesskit_node, value: accesskit_node_id);
+pub extern func accesskit_node_clear_active_descendant(node: *accesskit_node);
+pub extern func accesskit_node_error_message(node: *accesskit_node) -> accesskit_opt_node_id;
+pub extern func accesskit_node_set_error_message(node: *accesskit_node, value: accesskit_node_id);
+pub extern func accesskit_node_clear_error_message(node: *accesskit_node);
+pub extern func accesskit_node_in_page_link_target(node: *accesskit_node) -> accesskit_opt_node_id;
+pub extern func accesskit_node_set_in_page_link_target(node: *accesskit_node, value: accesskit_node_id);
+pub extern func accesskit_node_clear_in_page_link_target(node: *accesskit_node);
+pub extern func accesskit_node_member_of(node: *accesskit_node) -> accesskit_opt_node_id;
+pub extern func accesskit_node_set_member_of(node: *accesskit_node, value: accesskit_node_id);
+pub extern func accesskit_node_clear_member_of(node: *accesskit_node);
+pub extern func accesskit_node_next_on_line(node: *accesskit_node) -> accesskit_opt_node_id;
+pub extern func accesskit_node_set_next_on_line(node: *accesskit_node, value: accesskit_node_id);
+pub extern func accesskit_node_clear_next_on_line(node: *accesskit_node);
+pub extern func accesskit_node_previous_on_line(node: *accesskit_node) -> accesskit_opt_node_id;
+pub extern func accesskit_node_set_previous_on_line(node: *accesskit_node, value: accesskit_node_id);
+pub extern func accesskit_node_clear_previous_on_line(node: *accesskit_node);
+pub extern func accesskit_node_popup_for(node: *accesskit_node) -> accesskit_opt_node_id;
+pub extern func accesskit_node_set_popup_for(node: *accesskit_node, value: accesskit_node_id);
+pub extern func accesskit_node_clear_popup_for(node: *accesskit_node);
+pub extern func accesskit_node_tree_id(node: *accesskit_node) -> accesskit_opt_tree_id;
+pub extern func accesskit_node_set_tree_id(node: *accesskit_node, value: accesskit_tree_id);
+pub extern func accesskit_node_clear_tree_id(node: *accesskit_node);
+pub extern func accesskit_string_free(string: *u8);
+pub extern func accesskit_node_label(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_label(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_label_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_label(node: *accesskit_node);
+pub extern func accesskit_node_description(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_description(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_description_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_description(node: *accesskit_node);
+pub extern func accesskit_node_value(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_value(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_value_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_value(node: *accesskit_node);
+pub extern func accesskit_node_access_key(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_access_key(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_access_key_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_access_key(node: *accesskit_node);
+pub extern func accesskit_node_author_id(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_author_id(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_author_id_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_author_id(node: *accesskit_node);
+pub extern func accesskit_node_class_name(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_class_name(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_class_name_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_class_name(node: *accesskit_node);
+pub extern func accesskit_node_font_family(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_font_family(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_font_family_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_font_family(node: *accesskit_node);
+pub extern func accesskit_node_html_id(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_html_id(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_html_id_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_html_id(node: *accesskit_node);
+pub extern func accesskit_node_html_tag(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_html_tag(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_html_tag_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_html_tag(node: *accesskit_node);
+pub extern func accesskit_node_inner_html(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_inner_html(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_inner_html_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_inner_html(node: *accesskit_node);
+pub extern func accesskit_node_keyboard_shortcut(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_keyboard_shortcut(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_keyboard_shortcut_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_keyboard_shortcut(node: *accesskit_node);
+pub extern func accesskit_node_language(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_language(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_language_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_language(node: *accesskit_node);
+pub extern func accesskit_node_placeholder(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_placeholder(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_placeholder_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_placeholder(node: *accesskit_node);
+pub extern func accesskit_node_role_description(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_role_description(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_role_description_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_role_description(node: *accesskit_node);
+pub extern func accesskit_node_state_description(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_state_description(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_state_description_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_state_description(node: *accesskit_node);
+pub extern func accesskit_node_tooltip(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_tooltip(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_tooltip_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_tooltip(node: *accesskit_node);
+pub extern func accesskit_node_url(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_url(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_url_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_url(node: *accesskit_node);
+pub extern func accesskit_node_row_index_text(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_row_index_text(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_row_index_text_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_row_index_text(node: *accesskit_node);
+pub extern func accesskit_node_column_index_text(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_column_index_text(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_column_index_text_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_column_index_text(node: *accesskit_node);
+pub extern func accesskit_node_braille_label(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_braille_label(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_braille_label_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_braille_label(node: *accesskit_node);
+pub extern func accesskit_node_braille_role_description(node: *accesskit_node) -> *u8;
+pub extern func accesskit_node_set_braille_role_description(node: *accesskit_node, value: *u8);
+pub extern func accesskit_node_set_braille_role_description_with_length(node: *accesskit_node, value: *u8, length: uint);
+pub extern func accesskit_node_clear_braille_role_description(node: *accesskit_node);
+pub extern func accesskit_node_scroll_x(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_scroll_x(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_scroll_x(node: *accesskit_node);
+pub extern func accesskit_node_scroll_x_min(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_scroll_x_min(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_scroll_x_min(node: *accesskit_node);
+pub extern func accesskit_node_scroll_x_max(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_scroll_x_max(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_scroll_x_max(node: *accesskit_node);
+pub extern func accesskit_node_scroll_y(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_scroll_y(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_scroll_y(node: *accesskit_node);
+pub extern func accesskit_node_scroll_y_min(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_scroll_y_min(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_scroll_y_min(node: *accesskit_node);
+pub extern func accesskit_node_scroll_y_max(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_scroll_y_max(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_scroll_y_max(node: *accesskit_node);
+pub extern func accesskit_node_numeric_value(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_numeric_value(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_numeric_value(node: *accesskit_node);
+pub extern func accesskit_node_min_numeric_value(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_min_numeric_value(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_min_numeric_value(node: *accesskit_node);
+pub extern func accesskit_node_max_numeric_value(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_max_numeric_value(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_max_numeric_value(node: *accesskit_node);
+pub extern func accesskit_node_numeric_value_step(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_numeric_value_step(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_numeric_value_step(node: *accesskit_node);
+pub extern func accesskit_node_numeric_value_jump(node: *accesskit_node) -> accesskit_opt_double;
+pub extern func accesskit_node_set_numeric_value_jump(node: *accesskit_node, value: float);
+pub extern func accesskit_node_clear_numeric_value_jump(node: *accesskit_node);
+pub extern func accesskit_node_font_size(node: *accesskit_node) -> accesskit_opt_float;
+pub extern func accesskit_node_set_font_size(node: *accesskit_node, value: f32);
+pub extern func accesskit_node_clear_font_size(node: *accesskit_node);
+pub extern func accesskit_node_font_weight(node: *accesskit_node) -> accesskit_opt_float;
+pub extern func accesskit_node_set_font_weight(node: *accesskit_node, value: f32);
+pub extern func accesskit_node_clear_font_weight(node: *accesskit_node);
+pub extern func accesskit_node_row_count(node: *accesskit_node) -> accesskit_opt_index;
+pub extern func accesskit_node_set_row_count(node: *accesskit_node, value: uint);
+pub extern func accesskit_node_clear_row_count(node: *accesskit_node);
+pub extern func accesskit_node_column_count(node: *accesskit_node) -> accesskit_opt_index;
+pub extern func accesskit_node_set_column_count(node: *accesskit_node, value: uint);
+pub extern func accesskit_node_clear_column_count(node: *accesskit_node);
+pub extern func accesskit_node_row_index(node: *accesskit_node) -> accesskit_opt_index;
+pub extern func accesskit_node_set_row_index(node: *accesskit_node, value: uint);
+pub extern func accesskit_node_clear_row_index(node: *accesskit_node);
+pub extern func accesskit_node_column_index(node: *accesskit_node) -> accesskit_opt_index;
+pub extern func accesskit_node_set_column_index(node: *accesskit_node, value: uint);
+pub extern func accesskit_node_clear_column_index(node: *accesskit_node);
+pub extern func accesskit_node_row_span(node: *accesskit_node) -> accesskit_opt_index;
+pub extern func accesskit_node_set_row_span(node: *accesskit_node, value: uint);
+pub extern func accesskit_node_clear_row_span(node: *accesskit_node);
+pub extern func accesskit_node_column_span(node: *accesskit_node) -> accesskit_opt_index;
+pub extern func accesskit_node_set_column_span(node: *accesskit_node, value: uint);
+pub extern func accesskit_node_clear_column_span(node: *accesskit_node);
+pub extern func accesskit_node_level(node: *accesskit_node) -> accesskit_opt_index;
+pub extern func accesskit_node_set_level(node: *accesskit_node, value: uint);
+pub extern func accesskit_node_clear_level(node: *accesskit_node);
+pub extern func accesskit_node_size_of_set(node: *accesskit_node) -> accesskit_opt_index;
+pub extern func accesskit_node_set_size_of_set(node: *accesskit_node, value: uint);
+pub extern func accesskit_node_clear_size_of_set(node: *accesskit_node);
+pub extern func accesskit_node_position_in_set(node: *accesskit_node) -> accesskit_opt_index;
+pub extern func accesskit_node_set_position_in_set(node: *accesskit_node, value: uint);
+pub extern func accesskit_node_clear_position_in_set(node: *accesskit_node);
+pub extern func accesskit_node_color_value(node: *accesskit_node) -> accesskit_opt_color;
+pub extern func accesskit_node_set_color_value(node: *accesskit_node, value: accesskit_color);
+pub extern func accesskit_node_clear_color_value(node: *accesskit_node);
+pub extern func accesskit_node_background_color(node: *accesskit_node) -> accesskit_opt_color;
+pub extern func accesskit_node_set_background_color(node: *accesskit_node, value: accesskit_color);
+pub extern func accesskit_node_clear_background_color(node: *accesskit_node);
+pub extern func accesskit_node_foreground_color(node: *accesskit_node) -> accesskit_opt_color;
+pub extern func accesskit_node_set_foreground_color(node: *accesskit_node, value: accesskit_color);
+pub extern func accesskit_node_clear_foreground_color(node: *accesskit_node);
+pub extern func accesskit_node_overline(node: *accesskit_node) -> accesskit_opt_text_decoration;
+pub extern func accesskit_node_set_overline(node: *accesskit_node, value: accesskit_text_decoration);
+pub extern func accesskit_node_clear_overline(node: *accesskit_node);
+pub extern func accesskit_node_strikethrough(node: *accesskit_node) -> accesskit_opt_text_decoration;
+pub extern func accesskit_node_set_strikethrough(node: *accesskit_node, value: accesskit_text_decoration);
+pub extern func accesskit_node_clear_strikethrough(node: *accesskit_node);
+pub extern func accesskit_node_underline(node: *accesskit_node) -> accesskit_opt_text_decoration;
+pub extern func accesskit_node_set_underline(node: *accesskit_node, value: accesskit_text_decoration);
+pub extern func accesskit_node_clear_underline(node: *accesskit_node);
+pub extern func accesskit_node_character_lengths(node: *accesskit_node) -> accesskit_lengths;
+pub extern func accesskit_node_set_character_lengths(node: *accesskit_node, length: uint, values: *u8);
+pub extern func accesskit_node_clear_character_lengths(node: *accesskit_node);
+pub extern func accesskit_node_word_starts(node: *accesskit_node) -> accesskit_lengths;
+pub extern func accesskit_node_set_word_starts(node: *accesskit_node, length: uint, values: *u8);
+pub extern func accesskit_node_clear_word_starts(node: *accesskit_node);
+pub extern func accesskit_node_character_positions(node: *accesskit_node) -> accesskit_opt_coords;
+pub extern func accesskit_node_set_character_positions(node: *accesskit_node, length: uint, values: *f32);
+pub extern func accesskit_node_clear_character_positions(node: *accesskit_node);
+pub extern func accesskit_node_character_widths(node: *accesskit_node) -> accesskit_opt_coords;
+pub extern func accesskit_node_set_character_widths(node: *accesskit_node, length: uint, values: *f32);
+pub extern func accesskit_node_clear_character_widths(node: *accesskit_node);
+pub extern func accesskit_node_is_expanded(node: *accesskit_node) -> accesskit_opt_bool;
+pub extern func accesskit_node_set_expanded(node: *accesskit_node, value: bool);
+pub extern func accesskit_node_clear_expanded(node: *accesskit_node);
+pub extern func accesskit_node_is_selected(node: *accesskit_node) -> accesskit_opt_bool;
+pub extern func accesskit_node_set_selected(node: *accesskit_node, value: bool);
+pub extern func accesskit_node_clear_selected(node: *accesskit_node);
+pub extern func accesskit_node_invalid(node: *accesskit_node) -> accesskit_opt_invalid;
+pub extern func accesskit_node_set_invalid(node: *accesskit_node, value: accesskit_invalid);
+pub extern func accesskit_node_clear_invalid(node: *accesskit_node);
+pub extern func accesskit_node_toggled(node: *accesskit_node) -> accesskit_opt_toggled;
+pub extern func accesskit_node_set_toggled(node: *accesskit_node, value: accesskit_toggled);
+pub extern func accesskit_node_clear_toggled(node: *accesskit_node);
+pub extern func accesskit_node_live(node: *accesskit_node) -> accesskit_opt_live;
+pub extern func accesskit_node_set_live(node: *accesskit_node, value: accesskit_live);
+pub extern func accesskit_node_clear_live(node: *accesskit_node);
+pub extern func accesskit_node_text_direction(node: *accesskit_node) -> accesskit_opt_text_direction;
+pub extern func accesskit_node_set_text_direction(node: *accesskit_node, value: accesskit_text_direction);
+pub extern func accesskit_node_clear_text_direction(node: *accesskit_node);
+pub extern func accesskit_node_orientation(node: *accesskit_node) -> accesskit_opt_orientation;
+pub extern func accesskit_node_set_orientation(node: *accesskit_node, value: accesskit_orientation);
+pub extern func accesskit_node_clear_orientation(node: *accesskit_node);
+pub extern func accesskit_node_sort_direction(node: *accesskit_node) -> accesskit_opt_sort_direction;
+pub extern func accesskit_node_set_sort_direction(node: *accesskit_node, value: accesskit_sort_direction);
+pub extern func accesskit_node_clear_sort_direction(node: *accesskit_node);
+pub extern func accesskit_node_aria_current(node: *accesskit_node) -> accesskit_opt_aria_current;
+pub extern func accesskit_node_set_aria_current(node: *accesskit_node, value: accesskit_aria_current);
+pub extern func accesskit_node_clear_aria_current(node: *accesskit_node);
+pub extern func accesskit_node_auto_complete(node: *accesskit_node) -> accesskit_opt_auto_complete;
+pub extern func accesskit_node_set_auto_complete(node: *accesskit_node, value: accesskit_auto_complete);
+pub extern func accesskit_node_clear_auto_complete(node: *accesskit_node);
+pub extern func accesskit_node_has_popup(node: *accesskit_node) -> accesskit_opt_has_popup;
+pub extern func accesskit_node_set_has_popup(node: *accesskit_node, value: accesskit_has_popup);
+pub extern func accesskit_node_clear_has_popup(node: *accesskit_node);
+pub extern func accesskit_node_list_style(node: *accesskit_node) -> accesskit_opt_list_style;
+pub extern func accesskit_node_set_list_style(node: *accesskit_node, value: accesskit_list_style);
+pub extern func accesskit_node_clear_list_style(node: *accesskit_node);
+pub extern func accesskit_node_text_align(node: *accesskit_node) -> accesskit_opt_text_align;
+pub extern func accesskit_node_set_text_align(node: *accesskit_node, value: accesskit_text_align);
+pub extern func accesskit_node_clear_text_align(node: *accesskit_node);
+pub extern func accesskit_node_vertical_offset(node: *accesskit_node) -> accesskit_opt_vertical_offset;
+pub extern func accesskit_node_set_vertical_offset(node: *accesskit_node, value: accesskit_vertical_offset);
+pub extern func accesskit_node_clear_vertical_offset(node: *accesskit_node);
+pub extern func accesskit_node_transform(node: *accesskit_node) -> *accesskit_affine;
+pub extern func accesskit_node_set_transform(node: *accesskit_node, value: accesskit_affine);
+pub extern func accesskit_node_clear_transform(node: *accesskit_node);
+pub extern func accesskit_node_bounds(node: *accesskit_node) -> accesskit_opt_rect;
+pub extern func accesskit_node_set_bounds(node: *accesskit_node, value: accesskit_rect);
+pub extern func accesskit_node_clear_bounds(node: *accesskit_node);
+pub extern func accesskit_node_text_selection(node: *accesskit_node) -> accesskit_opt_text_selection;
+pub extern func accesskit_node_set_text_selection(node: *accesskit_node, value: accesskit_text_selection);
+pub extern func accesskit_node_clear_text_selection(node: *accesskit_node);
+pub extern func accesskit_custom_action_new(id: i32) -> *accesskit_custom_action;
+pub extern func accesskit_custom_action_free(action: *accesskit_custom_action);
+pub extern func accesskit_custom_action_id(action: *accesskit_custom_action) -> i32;
+pub extern func accesskit_custom_action_set_id(action: *accesskit_custom_action, id: i32);
+pub extern func accesskit_custom_action_description(action: *accesskit_custom_action) -> *u8;
+pub extern func accesskit_custom_action_set_description(action: *accesskit_custom_action, description: *u8);
+pub extern func accesskit_custom_action_set_description_with_length(action: *accesskit_custom_action, description: *u8, length: uint);
+pub extern func accesskit_custom_actions_free(value: *accesskit_custom_actions);
+pub extern func accesskit_node_custom_actions(node: *accesskit_node) -> *accesskit_custom_actions;
+pub extern func accesskit_node_set_custom_actions(node: *accesskit_node, length: uint, values: **accesskit_custom_action);
+pub extern func accesskit_node_push_custom_action(node: *accesskit_node, action: *accesskit_custom_action);
+pub extern func accesskit_node_clear_custom_actions(node: *accesskit_node);
+pub extern func accesskit_node_new(role: accesskit_role) -> *accesskit_node;
+pub extern func accesskit_node_free(node: *accesskit_node);
+pub extern func accesskit_node_debug(node: *accesskit_node) -> *u8;
+pub extern func accesskit_tree_info_new(root: accesskit_node_id) -> *accesskit_tree_info;
+pub extern func accesskit_tree_info_free(tree: *accesskit_tree_info);
+pub extern func accesskit_tree_info_get_toolkit_name(tree: *accesskit_tree_info) -> *u8;
+pub extern func accesskit_tree_info_set_toolkit_name(tree: *accesskit_tree_info, toolkit_name: *u8);
+pub extern func accesskit_tree_info_set_toolkit_name_with_length(tree: *accesskit_tree_info, toolkit_name: *u8, length: uint);
+pub extern func accesskit_tree_info_clear_toolkit_name(tree: *accesskit_tree_info);
+pub extern func accesskit_tree_info_get_toolkit_version(tree: *accesskit_tree_info) -> *u8;
+pub extern func accesskit_tree_info_set_toolkit_version(tree: *accesskit_tree_info, toolkit_version: *u8);
+pub extern func accesskit_tree_info_set_toolkit_version_with_length(tree: *accesskit_tree_info, toolkit_version: *u8, length: uint);
+pub extern func accesskit_tree_info_clear_toolkit_version(tree: *accesskit_tree_info);
+pub extern func accesskit_tree_info_debug(tree: *accesskit_tree_info) -> *u8;
+pub extern func accesskit_tree_update_with_focus(focus: accesskit_node_id) -> *accesskit_tree_update;
+pub extern func accesskit_tree_update_with_capacity_and_focus(capacity: uint, focus: accesskit_node_id) -> *accesskit_tree_update;
+pub extern func accesskit_tree_update_free(update: *accesskit_tree_update);
+pub extern func accesskit_tree_update_push_node(update: *accesskit_tree_update, id: accesskit_node_id, node: *accesskit_node);
+pub extern func accesskit_tree_update_set_tree_info(update: *accesskit_tree_update, tree: *accesskit_tree_info);
+pub extern func accesskit_tree_update_clear_tree_info(update: *accesskit_tree_update);
+pub extern func accesskit_tree_update_set_focus(update: *accesskit_tree_update, focus: accesskit_node_id);
+pub extern func accesskit_tree_update_get_tree_id(update: *accesskit_tree_update) -> accesskit_tree_id;
+pub extern func accesskit_tree_update_set_tree_id(update: *accesskit_tree_update, tree_id: accesskit_tree_id);
+pub extern func accesskit_tree_update_debug(tree_update: *accesskit_tree_update) -> *u8;
+pub extern func accesskit_action_request_free(request: *accesskit_action_request);
+pub extern func accesskit_affine_identity() -> accesskit_affine;
+pub extern func accesskit_affine_flip_y() -> accesskit_affine;
+pub extern func accesskit_affine_flip_x() -> accesskit_affine;
+pub extern func accesskit_affine_scale(s: float) -> accesskit_affine;
+pub extern func accesskit_affine_scale_non_uniform(s_x: float, s_y: float) -> accesskit_affine;
+pub extern func accesskit_affine_translate(p: accesskit_vec2) -> accesskit_affine;
+pub extern func accesskit_affine_map_unit_square(rect: accesskit_rect) -> accesskit_affine;
+pub extern func accesskit_affine_determinant(affine: accesskit_affine) -> float;
+pub extern func accesskit_affine_inverse(affine: accesskit_affine) -> accesskit_affine;
+pub extern func accesskit_affine_transform_rect_bbox(affine: accesskit_affine, rect: accesskit_rect) -> accesskit_rect;
+pub extern func accesskit_affine_is_finite(affine: *accesskit_affine) -> bool;
+pub extern func accesskit_affine_is_nan(affine: *accesskit_affine) -> bool;
+pub extern func accesskit_affine_mul(a: accesskit_affine, b: accesskit_affine) -> accesskit_affine;
+pub extern func accesskit_affine_transform_point(affine: accesskit_affine, point: accesskit_point) -> accesskit_point;
+pub extern func accesskit_point_to_vec2(point: accesskit_point) -> accesskit_vec2;
+pub extern func accesskit_point_add_vec2(point: accesskit_point, vec: accesskit_vec2) -> accesskit_point;
+pub extern func accesskit_point_sub_vec2(point: accesskit_point, vec: accesskit_vec2) -> accesskit_point;
+pub extern func accesskit_point_sub_point(a: accesskit_point, b: accesskit_point) -> accesskit_vec2;
+pub extern func accesskit_rect_new(x0: float, y0: float, x1: float, y1: float) -> accesskit_rect;
+pub extern func accesskit_rect_from_points(p0: accesskit_point, p1: accesskit_point) -> accesskit_rect;
+pub extern func accesskit_rect_from_origin_size(origin: accesskit_point, size: accesskit_size) -> accesskit_rect;
+pub extern func accesskit_rect_with_origin(rect: accesskit_rect, origin: accesskit_point) -> accesskit_rect;
+pub extern func accesskit_rect_with_size(rect: accesskit_rect, size: accesskit_size) -> accesskit_rect;
+pub extern func accesskit_rect_width(rect: *accesskit_rect) -> float;
+pub extern func accesskit_rect_height(rect: *accesskit_rect) -> float;
+pub extern func accesskit_rect_min_x(rect: *accesskit_rect) -> float;
+pub extern func accesskit_rect_max_x(rect: *accesskit_rect) -> float;
+pub extern func accesskit_rect_min_y(rect: *accesskit_rect) -> float;
+pub extern func accesskit_rect_max_y(rect: *accesskit_rect) -> float;
+pub extern func accesskit_rect_origin(rect: *accesskit_rect) -> accesskit_point;
+pub extern func accesskit_rect_size(rect: *accesskit_rect) -> accesskit_size;
+pub extern func accesskit_rect_abs(rect: *accesskit_rect) -> accesskit_rect;
+pub extern func accesskit_rect_area(rect: *accesskit_rect) -> float;
+pub extern func accesskit_rect_is_empty(rect: *accesskit_rect) -> bool;
+pub extern func accesskit_rect_contains(rect: *accesskit_rect, point: accesskit_point) -> bool;
+pub extern func accesskit_rect_union(rect: *accesskit_rect, other: accesskit_rect) -> accesskit_rect;
+pub extern func accesskit_rect_union_pt(rect: *accesskit_rect, pt: accesskit_point) -> accesskit_rect;
+pub extern func accesskit_rect_intersect(rect: *accesskit_rect, other: accesskit_rect) -> accesskit_rect;
+pub extern func accesskit_rect_translate(rect: accesskit_rect, translation: accesskit_vec2) -> accesskit_rect;
+pub extern func accesskit_size_to_vec2(size: accesskit_size) -> accesskit_vec2;
+pub extern func accesskit_size_scale(size: accesskit_size, scalar: float) -> accesskit_size;
+pub extern func accesskit_size_add(a: accesskit_size, b: accesskit_size) -> accesskit_size;
+pub extern func accesskit_size_sub(a: accesskit_size, b: accesskit_size) -> accesskit_size;
+pub extern func accesskit_vec2_to_point(vec2: accesskit_vec2) -> accesskit_point;
+pub extern func accesskit_vec2_to_size(vec2: accesskit_vec2) -> accesskit_size;
+pub extern func accesskit_vec2_add(a: accesskit_vec2, b: accesskit_vec2) -> accesskit_vec2;
+pub extern func accesskit_vec2_sub(a: accesskit_vec2, b: accesskit_vec2) -> accesskit_vec2;
+pub extern func accesskit_vec2_scale(vec: accesskit_vec2, scalar: float) -> accesskit_vec2;
+pub extern func accesskit_vec2_neg(vec: accesskit_vec2) -> accesskit_vec2;
+pub extern func accesskit_unix_adapter_new(activation_handler: accesskit_activation_handler_callback, activation_handler_userdata: *u8, action_handler: accesskit_action_handler_callback, action_handler_userdata: *u8, deactivation_handler: accesskit_deactivation_handler_callback, deactivation_handler_userdata: *u8) -> *accesskit_unix_adapter;
+pub extern func accesskit_unix_adapter_free(adapter: *accesskit_unix_adapter);
+pub extern func accesskit_unix_adapter_set_root_window_bounds(adapter: *accesskit_unix_adapter, outer: accesskit_rect, inner: accesskit_rect);
+pub extern func accesskit_unix_adapter_update_if_active(adapter: *accesskit_unix_adapter, update_factory: accesskit_tree_update_factory, update_factory_userdata: *u8);
+pub extern func accesskit_unix_adapter_update_window_focus_state(adapter: *accesskit_unix_adapter, is_focused: bool);
+pub extern func accesskit_unix_adapter_debug(adapter: *accesskit_unix_adapter) -> *u8;

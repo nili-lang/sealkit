@@ -1,0 +1,425 @@
+// charts that say their numbers when the mouse is on them, and to a screen reader
+import access;
+import base;
+import draw;
+import fonts;
+import sdl;
+import std.math;
+import widgets;
+
+pub trait Charts {}
+
+pub struct Series {
+    name: String,
+    values: Vec[float],
+}
+
+pub func series(name: str, values: &Vec[float]) -> Series {
+    return Series { name: String.from(name), values: values.clone() };
+}
+
+// told apart by people who don't see all colors, in this order, on both grounds
+pub func color_of(k: int, dark: bool) -> draw.Color {
+    if k >= 6 {
+        // more than six can't be told apart, the names are there for them
+        return if dark { draw.rgb(0x8a9aa6) } else { draw.rgb(0x71828f) };
+    }
+    light = [0x0b6fb0, 0xc2571a, 0x1b8a6b, 0x8a5bc7, 0xb8860b, 0xc2417f];
+    deep = [0x3f97d1, 0xd97a3e, 0x2aa27f, 0xa07adf, 0xb98d1e, 0xd9649a];
+    return draw.rgb(if dark { deep[k] } else { light[k] });
+}
+
+// 1, 2 or 5 and zeros
+func step_for(size: float, parts: int) -> float {
+    raw = max(size, 0.000000001) / float(parts);
+    base = math.pow(10.0, math.floor(math.log10(raw)));
+    for k in [1.0, 2.0, 5.0] {
+        if base * k >= raw {
+            return base * k;
+        }
+    }
+    return base * 10.0;
+}
+
+pub func short(x: float) -> String {
+    a = abs(x);
+    let (n, end) = if a >= 1000000000.0 { (x / 1000000000.0, "B") } else if a >= 1000000.0 { (x / 1000000.0, "M") } else if a >= 10000.0 { (x / 1000.0, "k") } else { (x, "") };
+    mut s = f"{n:.2}";
+    if s.contains(".") {
+        while s.ends_with("0") {
+            s.truncate(len(s) - 1);
+        }
+        if s.ends_with(".") {
+            s.truncate(len(s) - 1);
+        }
+    }
+    return f"{s}{end}";
+}
+
+struct Plot {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    low: float,
+    high: float,
+}
+
+impl Plot {
+    func at(&self, v: float) -> float {
+        return self.y + self.h - (v - self.low) / (self.high - self.low) * self.h;
+    }
+}
+
+impl Charts for base.Ui {
+    func line_chart(mut self, name: str, labels: &Vec[str], lines: &Vec[Series], height: int = 220, area: bool = false) {
+        t = self.theme;
+        r = self.chart_box(name, labels, lines, height);
+        let (low, high) = span_of(lines, area, false);
+        p = self.axes(r, low, high, labels, false);
+        n = len(labels);
+        step = if n > 1 { p.w / float(n - 1) } else { 0.0 };
+        m = self.mouse();
+        mut at = -1;
+        if self.hovered() && n > 0 && m.x >= p.x - 12.0 && m.x <= p.x + p.w + 12.0 {
+            at = if step > 0.0 { int(math.round((m.x - p.x) / step)).clamp(0, n - 1) } else { 0 };
+            self.draw_rect(p.x + step * float(at) - 0.5, p.y, 1.0, p.h, Some(t.quiet.fade(0.6)));
+        }
+        for k, s in lines {
+            c = color_of(k, t.dark);
+            // a number that isn't one leaves a gap
+            mut run: Vec[draw.Point] = Vec.new();
+            for i in 0..=len(s.values) {
+                if i < len(s.values) && i < n && real(s.values[i]) {
+                    run.push(draw.at(p.x + step * float(i), p.at(s.values[i])));
+                    continue;
+                }
+                if area && len(run) > 1 {
+                    zero = p.at(max(low, min(0.0, high)));
+                    for j in 0..len(run) - 1 {
+                        self.draw_shape(&Vec.from([run[j], run[j + 1], draw.at(run[j + 1].x, zero), draw.at(run[j].x, zero)]), Some(c.fade(0.12)));
+                    }
+                }
+                if len(run) == 1 {
+                    self.draw_circle(run[0].x, run[0].y, 4.0, Some(c));
+                } else {
+                    self.draw_line(&run, 2.0, Some(c));
+                }
+                run.clear();
+            }
+            if at >= 0 && at < len(s.values) && real(s.values[at]) {
+                x = p.x + step * float(at);
+                self.draw_circle(x, p.at(s.values[at]), 6.0, Some(t.panel));
+                self.draw_circle(x, p.at(s.values[at]), 4.0, Some(c));
+            }
+        }
+        if at >= 0 {
+            self.chart_tip(labels, lines, at);
+        }
+        self.legend(lines);
+        self.end();
+    }
+
+    func bar_chart(mut self, name: str, labels: &Vec[str], bars: &Vec[Series], height: int = 220, stacked: bool = false) {
+        t = self.theme;
+        r = self.chart_box(name, labels, bars, height);
+        let (low, high) = span_of(bars, true, stacked);
+        p = self.axes(r, low, high, labels, true);
+        n = len(labels);
+        if n > 0 {
+            slot = p.w / float(n);
+            m = self.mouse();
+            mut at = -1;
+            if self.hovered() && m.x >= p.x && m.x < p.x + p.w {
+                at = int((m.x - p.x) / slot).clamp(0, n - 1);
+                self.draw_rect(p.x + slot * float(at), p.y, slot, p.h, Some(t.text.fade(0.05)), 4.0);
+            }
+            groups = if stacked { 1 } else { max(1, len(bars)) };
+            // thin bars with room around them, and two points between neighbours
+            wide = min(slot * 0.72, 34.0 * float(groups));
+            one = (wide - 2.0 * float(groups - 1)) / float(groups);
+            for i in 0..n {
+                mut up = 0.0;
+                mut down = 0.0;
+                for k, s in bars {
+                    if i >= len(s.values) || !real(s.values[i]) {
+                        continue;
+                    }
+                    v = s.values[i];
+                    from = if !stacked { 0.0 } else if v >= 0.0 { up } else { down };
+                    if v >= 0.0 {
+                        up += v;
+                    } else {
+                        down += v;
+                    }
+                    a = p.at(from);
+                    b = p.at(from + v);
+                    x = p.x + slot * float(i) + (slot - wide) / 2.0 + if stacked { 0.0 } else { float(k) * (one + 2.0) };
+                    w = if stacked { wide } else { max(1.0, one) };
+                    gap = if stacked && from != 0.0 { 2.0 } else { 0.0 };
+                    top = min(a, b);
+                    h = max(0.0, abs(a - b) - gap);
+                    y = if v >= 0.0 { top } else { top + gap };
+                    c = color_of(k, t.dark);
+                    round = min(4.0, min(w / 2.0, h));
+                    self.draw_rect(x, y, w, h, Some(c), round);
+                    // only the end of a bar is round
+                    if h > round && !stacked {
+                        self.draw_rect(x, if v >= 0.0 { y + h - round } else { y }, w, round, Some(c));
+                    }
+                }
+            }
+            if low < 0.0 {
+                self.draw_rect(p.x, p.at(0.0) - 0.5, p.w, 1.0, Some(t.quiet));
+            }
+            if at >= 0 {
+                self.chart_tip(labels, bars, at);
+            }
+        }
+        self.legend(bars);
+        self.end();
+    }
+
+    // parts of a whole, a ring with a hole of that size
+    func pie_chart(mut self, name: str, labels: &Vec[str], values: &Vec[float], size: int = 180, hole: float = 0.6) {
+        t = self.theme;
+        mut sum = 0.0;
+        for v in values {
+            sum += max(0.0, v);
+        }
+        id = self.id_of(name);
+        self.open(base.Node { id, dir: base.Dir.Row, gap: 20.0, align_: base.Align.Center, wrap: true });
+        self.canvas(name, size, size);
+        i = self.last;
+        mut parts: Vec[String] = Vec.new();
+        for k in 0..min(len(labels), len(values)) {
+            parts.push(f"{labels[k]} {short(values[k])}");
+        }
+        self.said[self.nodes[i].said].role = access.Role.Image;
+        self.said[self.nodes[i].said].value = parts.join(", ");
+        outer = float(size) / 2.0 - 3.0;
+        inner = outer * hole.clamp(0.0, 0.95);
+        mid = float(size) / 2.0;
+        m = self.mouse();
+        dx = m.x - mid;
+        dy = m.y - mid;
+        far = math.sqrt(dx * dx + dy * dy);
+        turn = math.atan2(dx, 0.0 - dy);
+        mouse_at = if turn < 0.0 { turn + 2.0 * math.PI } else { turn };
+        over = self.hovered() && far <= outer && far >= inner;
+        mut from = 0.0;
+        mut told = -1;
+        for k in 0..min(len(labels), len(values)) {
+            part = if sum > 0.0 { max(0.0, values[k]) / sum * 2.0 * math.PI } else { 0.0 };
+            to = from + part;
+            on = over && mouse_at >= from && mouse_at < to;
+            if on {
+                told = k;
+            }
+            // a gap of two points between the parts
+            middle = (outer + inner) / 2.0;
+            gap = if part < 2.0 * math.PI - 0.001 { 1.0 / max(1.0, middle) } else { 0.0 };
+            if part > gap * 2.0 {
+                self.ring_part(mid, mid, inner, if on { outer + 3.0 } else { outer }, from + gap - math.PI / 2.0, to - gap - math.PI / 2.0, color_of(k, t.dark));
+            }
+            from = to;
+        }
+        if hole > 0.3 {
+            shown = if told >= 0 { f"{values[told] / sum * 100.0:.0}%" } else { short(sum) };
+            self.draw_text(shown, mid, mid - t.size * 0.85, int(t.size * 1.4), 600, align: base.Align.Center);
+        }
+        self.column(gap: 6);
+        for k in 0..min(len(labels), len(values)) {
+            self.row(gap: 8);
+            self.add(base.Node { fix_w: 11.0, fix_h: 11.0, radius: 3.0, back: color_of(k, t.dark) });
+            self.label(labels[k], weight: if told == k { 600 } else { 400 });
+            self.label(short(values[k]), tone: widgets.Tone.Quiet);
+            self.end();
+        }
+        self.end();
+        self.end();
+    }
+
+    // a line without anything around it, for a row or a card
+    func spark(mut self, name: str, values: &Vec[float], width: int = 100, height: int = 28) {
+        r = self.canvas(name, width, height);
+        let (low, high) = span_of(&Vec.from([series(name, values)]), false, false);
+        n = len(values);
+        mut points: Vec[draw.Point] = Vec.new();
+        for i, v in values {
+            if real(v) {
+                points.push(draw.at(3.0 + (r.w - 6.0) * float(i) / float(max(1, n - 1)), 3.0 + (r.h - 6.0) * (1.0 - (v - low) / (high - low))));
+            }
+        }
+        self.draw_line(&points, 2.0);
+        if len(points) > 0 {
+            last = points[len(points) - 1];
+            self.draw_circle(last.x, last.y, 3.0);
+        }
+    }
+
+    // ---- what they are made of
+
+    func ring_part(mut self, x: float, y: float, inner: float, outer: float, a: float, b: float, c: draw.Color) {
+        // small pieces that each bend one way, their edges lie on each other
+        n = max(1, int((b - a) * 24.0));
+        i = self.pen_at();
+        if inner < 1.0 {
+            mut fan: Vec[draw.Point] = Vec.from([draw.at(x, y)]);
+            for k in 0..=n {
+                t = a + (b - a) * float(k) / float(n);
+                fan.push(draw.at(x + math.cos(t) * outer, y + math.sin(t) * outer));
+            }
+            self.draw_on(i, base.Shape.Fill(fan, c));
+            return;
+        }
+        self.draw_on(i, base.Shape.Ring(x, y, inner, outer, a, b, c));
+    }
+
+    func chart_box(mut self, name: str, labels: &Vec[str], all: &Vec[Series], height: int) -> draw.Rect {
+        id = self.id_of(name);
+        self.open(base.Node { id, gap: 6.0, fill: true });
+        r = self.canvas(name, 0, height);
+        i = self.last;
+        // the numbers as text, there is no other way to them without eyes
+        mut parts: Vec[String] = Vec.new();
+        for s in all {
+            mut row: Vec[String] = Vec.new();
+            for k in 0..min(len(labels), len(s.values)) {
+                row.push(f"{labels[k]} {short(s.values[k])}");
+            }
+            parts.push(f"{s.name}: {row.join(", ")}");
+        }
+        k = self.nodes[i].said;
+        self.said[k].role = access.Role.Image;
+        self.said[k].value = parts.join(". ");
+        return r;
+    }
+
+    func axes(mut self, r: draw.Rect, low: float, high: float, labels: &Vec[str], slots: bool) -> Plot {
+        t = self.theme;
+        small = t.size - 3.0;
+        step = step_for(high - low, max(2, int(r.h / 45.0)));
+        mut left = 0.0;
+        mut k = int(math.ceil(low / step - 0.0001));
+        while float(k) * step <= high + step * 0.001 {
+            left = max(left, self.lay(short(float(k) * step), small).w);
+            k += 1;
+        }
+        p = Plot { x: left + 10.0, y: 8.0, w: max(10.0, r.w - left - 20.0), h: max(10.0, r.h - 8.0 - small - 14.0), low, high };
+        k = int(math.ceil(low / step - 0.0001));
+        while float(k) * step <= high + step * 0.001 {
+            y = p.at(float(k) * step);
+            self.draw_rect(p.x, y - 0.5, p.w, 1.0, Some(t.line.fade(if k == 0 { 1.0 } else { 0.55 })));
+            self.draw_text(short(float(k) * step), left, y - small * 0.62, int(small), color: Some(t.quiet), align: base.Align.End);
+            k += 1;
+        }
+        n = len(labels);
+        if n > 0 {
+            slot = if slots { p.w / float(n) } else { p.w / float(max(1, n - 1)) };
+            mut widest = 1.0;
+            for l in labels {
+                widest = max(widest, self.lay(l, small).w);
+            }
+            // names that would touch are left out evenly
+            every = max(1, int(math.ceil((widest + 10.0) / max(1.0, slot))));
+            for i in 0..n {
+                if i % every != 0 {
+                    continue;
+                }
+                x = p.x + slot * (float(i) + if slots { 0.5 } else { 0.0 });
+                wide = self.lay(labels[i], small).w;
+                self.draw_text(labels[i], (x - wide / 2.0).clamp(0.0, max(0.0, r.w - wide)), p.y + p.h + 7.0, int(small), color: Some(t.quiet));
+            }
+        }
+        return p;
+    }
+
+    func legend(mut self, all: &Vec[Series]) {
+        if len(all) < 2 {
+            return;
+        }
+        self.row(gap: 16, wrap: true);
+        for k, s in all {
+            self.row(gap: 6);
+            i = self.top();
+            self.nodes[i].fill = false;
+            self.add(base.Node { fix_w: 11.0, fix_h: 11.0, radius: 3.0, back: color_of(k, self.theme.dark) });
+            self.label(s.name, size: int(self.theme.size) - 2, tone: widgets.Tone.Quiet, wrap: false);
+            self.end();
+        }
+        self.end();
+    }
+
+    func chart_tip(mut self, labels: &Vec[str], all: &Vec[Series], at: int) {
+        t = self.theme;
+        kept = self.last;
+        id = fonts.hash_int(self.nodes[self.pen_at()].id, 6);
+        p = self.open_popup(base.Node { id, at_x: self.mouse_x + 16.0, at_y: self.mouse_y + 14.0, pad_x: 11.0, pad_y: 8.0, gap: 4.0, back: t.raised, edge: t.line, radius: t.radius, shadow: 12.0 });
+        self.nodes[p].passes = true;
+        self.label(labels[at], size: int(t.size) - 2, tone: widgets.Tone.Quiet, wrap: false);
+        for k, s in all {
+            if at >= len(s.values) || !real(s.values[at]) {
+                continue;
+            }
+            self.row(gap: 7);
+            self.add(base.Node { fix_w: 10.0, fix_h: 10.0, radius: 3.0, back: color_of(k, t.dark) });
+            self.label(short(s.values[at]), weight: 600, wrap: false);
+            self.label(s.name, tone: widgets.Tone.Quiet, wrap: false);
+            self.end();
+        }
+        self.end();
+        self.last = kept;
+    }
+}
+
+func real(x: float) -> bool {
+    return !math.is_nan(x - x);
+}
+
+func span_of(all: &Vec[Series], zero: bool, stacked: bool) -> (float, float) {
+    mut low = 0.0;
+    mut high = 0.0;
+    mut some = zero;
+    if stacked {
+        mut n = 0;
+        for s in all {
+            n = max(n, len(s.values));
+        }
+        for i in 0..n {
+            mut up = 0.0;
+            mut down = 0.0;
+            for s in all {
+                if i < len(s.values) && real(s.values[i]) {
+                    if s.values[i] > 0.0 {
+                        up += s.values[i];
+                    } else {
+                        down += s.values[i];
+                    }
+                }
+            }
+            low = min(low, down);
+            high = max(high, up);
+        }
+    } else {
+        for s in all {
+            for v in &s.values {
+                if !real(v) {
+                    continue;
+                }
+                if !some {
+                    low = v;
+                    high = v;
+                    some = true;
+                }
+                low = min(low, v);
+                high = max(high, v);
+            }
+        }
+    }
+    if high - low < 0.000000001 {
+        return (low - if zero { 0.0 } else { 1.0 }, high + 1.0);
+    }
+    step = step_for(high - low, 4);
+    return (math.floor(low / step + 0.0001) * step, math.ceil(high / step - 0.0001) * step);
+}

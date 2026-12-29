@@ -1,0 +1,421 @@
+// what opens on top: menus, lists to pick from, dialogs, dates, colors, and short messages
+import access;
+import base;
+import draw;
+import fonts;
+import icons;
+import sdl;
+import testing;
+import widgets;
+
+pub trait Menus {}
+
+// a list of choices can be made of str or of String
+pub trait Textual {
+    func as_text(&self) -> String;
+}
+
+impl Textual for str {
+    func as_text(&self) -> String {
+        return String.from(*self);
+    }
+}
+
+impl Textual for String {
+    func as_text(&self) -> String {
+        return self.clone();
+    }
+}
+
+impl Menus for base.Ui {
+    // "ctrl+s". ctrl is cmd on a mac. a field takes the keys it knows itself first, so ask after the fields
+    func shortcut(mut self, keys: str) -> bool {
+        k = testing.key_of(keys);
+        if self.take_key(k.code, k.shift, k.ctrl, k.alt) {
+            self.again = 2;
+            return true;
+        }
+        return false;
+    }
+
+    func shortcut_text(&self, keys: str) -> String {
+        mut parts: Vec[String] = Vec.new();
+        for p in keys.split("+") {
+            name = p.trim();
+            nice = f"{name.slice(0, 1).to_upper()}{name.slice(1, len(name))}";
+            parts.push(if self.mac { match nice { "Ctrl" => String.from("⌘"), "Shift" => String.from("⇧"), "Alt" => String.from("⌥"), _ => nice.clone() } } else { nice });
+        }
+        return parts.join(if self.mac { "" } else { "+" });
+    }
+
+    // the panel of something that is open. the keyboard goes into it when it was opened with the keyboard
+    func panel(mut self, id: uint, node: base.Node, role: access.Role, name: str) -> int {
+        mut n = node;
+        n.id = id;
+        n.back = self.theme.raised;
+        n.edge = self.theme.line;
+        n.radius = self.theme.radius;
+        n.shadow = 18.0;
+        n.see = 1.0;
+        first = !self.spot_of.contains(id);
+        if first {
+            self.slides.remove(id);
+            self.slide(id, 0.0);
+            self.again = 2;
+        }
+        n.see = 0.35 + 0.65 * self.slide(id, 1.0, 26.0);
+        top = len(self.popups) > 0 && self.popups[len(self.popups) - 1].id == id;
+        i = self.open_popup(n);
+        self.say(i, access.info(role, name));
+        if top {
+            if self.take_key(sdl.SDLK_ESCAPE) {
+                self.hide_popup(id);
+            } else if !first && role == access.Role.Menu {
+                if self.take_key(sdl.SDLK_DOWN) {
+                    self.step_focus(false);
+                } else if self.take_key(sdl.SDLK_UP) {
+                    self.step_focus(true);
+                } else if self.show_focus && !self.focus_inside(self.nodes[i].depth) {
+                    self.step_focus(false);
+                }
+            }
+        }
+        return i;
+    }
+
+    func focus_inside(&self, depth: int) -> bool {
+        if let Some(i) = self.spot_of.get(self.focus) {
+            return self.spots[i].depth >= depth;
+        }
+        return false;
+    }
+
+    // ---- menus
+
+    func menu_bar(mut self) {
+        id = self.id_of("menu bar");
+        line = self.theme.line;
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 2.0, pad_x: 6.0, pad_y: 3.0, fill: true, back: self.theme.panel, align_: base.Align.Center });
+        self.draw_on(i, base.Shape.Box(base.px(0.0), base.part(1.0, -1.0), base.part(1.0), base.px(1.0), 0.0, line));
+        self.say(i, access.info(access.Role.MenuBar));
+    }
+
+    // a menu of the bar: if ui.menu("File") { if ui.menu_item("Save", "ctrl+s") { } ui.end(); }
+    func menu(mut self, name: str) -> bool {
+        bar = self.nodes[self.top()].id;
+        mut place = 0;
+        mut k = self.nodes[self.top()].first;
+        while k >= 0 {
+            place += 1;
+            k = self.nodes[k].next;
+        }
+        id = self.id_of(name);
+        panel = fonts.hash_int(id, 1);
+        d = self.did(id);
+        mut open = self.popup_open(panel);
+        others = len(self.popups) > self.nodes[self.top()].depth && !open && self.state(bar).open;
+        // with one open, the mouse and the arrows go from one to the next
+        wanted = self.state(bar).whole == place + 1;
+        if (d.clicked && !open && self.just_closed != id) || (d.hover && others) || wanted {
+            self.show_popup(panel, id);
+            self.state(bar).whole = 0;
+            self.state(bar).open = true;
+            open = true;
+        } else if d.clicked && open {
+            self.hide_popup(panel);
+            open = false;
+        }
+        i = self.open(base.Node { id, dir: base.Dir.Row, pad_x: 10.0, fix_h: self.theme.control - 7.0, align_: base.Align.Center, radius: 6.0, hit: true, focusable: true, press: true, back: if open { self.theme.text.fade(0.1) } else { self.over_color(&d) } });
+        mut said = access.info(access.Role.MenuItem, name);
+        said.expanded = if open { 1 } else { 0 };
+        said.popup = true;
+        self.say(i, said);
+        self.words_node(self.words_of(name, 400, self.theme.text), base.Node {});
+        self.end();
+        if d.focus && !open && self.take_key(sdl.SDLK_DOWN) {
+            self.show_popup(panel, id);
+            self.state(bar).open = true;
+        }
+        if !open {
+            return false;
+        }
+        self.panel(panel, base.Node { anchor: i, pad_x: 5.0, pad_y: 5.0, min_w: 190.0 }, access.Role.Menu, name);
+        if self.popups[len(self.popups) - 1].id == panel {
+            if self.take_key(sdl.SDLK_RIGHT) {
+                self.state(bar).whole = place + 2;
+                self.again = 2;
+            } else if self.take_key(sdl.SDLK_LEFT) && place > 0 {
+                self.state(bar).whole = place;
+                self.again = 2;
+            }
+        }
+        return true;
+    }
+
+    // a button that opens a menu
+    func menu_button(mut self, text: str, icon: icons.Icon = icons.Icon.None, kind: widgets.Kind = widgets.Kind.Normal) -> bool {
+        clicked = if len(text) > 0 { self.button(text, kind, icon) } else { self.icon_button(icon, "Menu", kind) };
+        i = self.last;
+        id = self.nodes[i].id;
+        k = self.nodes[i].said;
+        self.said[k].popup = true;
+        return self.opens(i, id, clicked, text);
+    }
+
+    func opens(mut self, i: int, id: uint, clicked: bool, name: str) -> bool {
+        panel = fonts.hash_int(id, 1);
+        if clicked {
+            if self.popup_open(panel) {
+                self.hide_popup(panel);
+            } else if self.just_closed != id || self.keyed == id {
+                self.show_popup(panel, id);
+            }
+        }
+        if !self.popup_open(panel) {
+            return false;
+        }
+        self.panel(panel, base.Node { anchor: i, pad_x: 5.0, pad_y: 5.0, min_w: 170.0 }, access.Role.Menu, name);
+        return true;
+    }
+
+    // for the widget or box that came last, on a right click
+    func context_menu(mut self) -> bool {
+        i = self.last;
+        id = self.last_id();
+        if id == 0 {
+            return false;
+        }
+        self.nodes[i].hit = true;
+        panel = fonts.hash_int(id, 3);
+        d = self.did(id);
+        key = d.focus && (self.take_key(sdl.SDLK_APPLICATION) || self.take_key(sdl.SDLK_F10, shift: true));
+        if d.right || key {
+            r = self.rect_of(id);
+            x = if key { r.x + 20.0 } else { self.press_x };
+            y = if key { r.y + min(r.h, 30.0) } else { self.press_y };
+            self.state(panel).scroll_x = x;
+            self.state(panel).scroll_y = y;
+            self.show_popup(panel, id);
+        }
+        if !self.popup_open(panel) {
+            return false;
+        }
+        x = self.state(panel).scroll_x;
+        y = self.state(panel).scroll_y;
+        self.panel(panel, base.Node { at_x: x, at_y: y, pad_x: 5.0, pad_y: 5.0, min_w: 170.0 }, access.Role.Menu, "Menu");
+        return true;
+    }
+
+    func menu_row(mut self, text: str, keys: str, icon: icons.Icon, checked: int, sub: bool, tone: widgets.Tone) -> (uint, int, base.Did) {
+        id = self.id_of(text);
+        d = self.did(id);
+        off = self.is_disabled();
+        ink = self.tone(tone);
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 9.0, pad_x: 9.0, fix_h: self.theme.control - 4.0, fill: true, align_: base.Align.Center, radius: 5.0, hit: true, focusable: true, press: true, back: if d.hover || (d.focus && self.show_focus) { self.theme.accent.fade(0.16) } else { draw.Color {} } });
+        mut said = access.info(if checked >= 0 { access.Role.MenuCheck } else { access.Role.MenuItem }, text);
+        said.checked = checked;
+        said.popup = sub;
+        said.disabled = off;
+        self.say(i, said);
+        if checked >= 0 {
+            self.icon(if checked == 1 { icons.Icon.Check } else { icons.Icon.None }, 16, widgets.Tone.Accent);
+        } else if icon != icons.Icon.None {
+            self.icon(icon, 16, if tone == widgets.Tone.Normal { widgets.Tone.Quiet } else { tone });
+        }
+        self.words_node(self.words_of(text, 400, ink), base.Node {});
+        self.push();
+        if len(keys) > 0 {
+            self.space(14);
+            shown = self.shortcut_text(keys);
+            self.words_node(self.words_of(shown, 400, self.theme.quiet, self.theme.size - 2.0), base.Node {});
+        }
+        if sub {
+            self.arrow(0.0);
+        }
+        self.end();
+        return (id, i, d);
+    }
+
+    // true when it was picked, and the menu closes. keys is only shown, ask for them with ui.shortcut
+    func menu_item(mut self, text: str, keys: str = "", icon: icons.Icon = icons.Icon.None, checked: int = -1, tone: widgets.Tone = widgets.Tone.Normal) -> bool {
+        r = self.menu_row(text, keys, icon, checked, false, tone);
+        if r.2.clicked {
+            depth = self.menu_depth();
+            while len(self.popups) > depth {
+                p = self.popups.pop().unwrap();
+                if p.owner != 0 && len(self.popups) == depth {
+                    self.want_focus = p.owner;
+                }
+            }
+            self.again = 2;
+            return true;
+        }
+        // going over another item closes a menu beside this one
+        if r.2.hover && len(self.popups) > self.nodes[r.1].depth {
+            self.close_popups_above(self.nodes[r.1].depth);
+            self.again = 2;
+        }
+        return false;
+    }
+
+    // how many popups stay when a menu closes: a dialog under it does
+    func menu_depth(&self) -> int {
+        mut n = len(self.popups);
+        while n > 0 && self.popups[n - 1].owner != 0 {
+            n -= 1;
+        }
+        return n;
+    }
+
+    // a menu in a menu
+    func submenu(mut self, text: str, icon: icons.Icon = icons.Icon.None) -> bool {
+        r = self.menu_row(text, "", icon, -1, true, widgets.Tone.Normal);
+        panel = fonts.hash_int(r.0, 1);
+        depth = self.nodes[r.1].depth;
+        if (r.2.hover || r.2.clicked || (r.2.focus && self.take_key(sdl.SDLK_RIGHT))) && !self.popup_open(panel) {
+            while len(self.popups) > depth {
+                self.popups.pop();
+            }
+            self.show_popup(panel, r.0);
+        }
+        if !self.popup_open(panel) {
+            return false;
+        }
+        i = self.panel(panel, base.Node { anchor: r.1, side: 1, pad_x: 5.0, pad_y: 5.0, min_w: 160.0 }, access.Role.Menu, text);
+        if self.focus_inside(self.nodes[i].depth) && self.take_key(sdl.SDLK_LEFT) {
+            self.hide_popup(panel);
+        }
+        return true;
+    }
+
+    // names in a row with a line under the open one
+    func tabs[T: Textual](mut self, name: str, picked: &mut int, names: &Vec[T]) -> bool {
+        id = self.id_of(name);
+        t = self.theme;
+        n = len(names);
+        mut change = false;
+        bar = self.open(base.Node { id, dir: base.Dir.Row, gap: 4.0, fill: true, scroll_x: false });
+        self.draw_on(bar, base.Shape.Box(base.px(0.0), base.part(1.0, -1.0), base.part(1.0), base.px(1.0), 0.0, t.line));
+        self.say(bar, access.info(access.Role.Tabs, name));
+        for k in 0..n {
+            one = fonts.hash_int(id, k + 1);
+            d = self.did(one);
+            on = *picked == k;
+            if d.clicked && !on {
+                *picked = k;
+                change = true;
+                self.want_focus = one;
+            }
+            if d.focus {
+                to = if self.take_key(sdl.SDLK_RIGHT) { (k + 1) % n } else if self.take_key(sdl.SDLK_LEFT) { (k + n - 1) % n } else { k };
+                if to != k {
+                    *picked = to;
+                    change = true;
+                    self.want_focus = fonts.hash_int(id, to + 1);
+                }
+            }
+            if d.hover {
+                self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+            }
+            lit = self.slide(one, if on { 1.0 } else { 0.0 }, 18.0);
+            text = names[k].as_text();
+            i = self.open(base.Node { id: one, dir: base.Dir.Row, pad_x: 12.0, fix_h: t.control + 2.0, align_: base.Align.Center, hit: true, focusable: on, press: true, radius: 6.0, back: if on { draw.Color {} } else { self.over_color(&d) } });
+            mut said = access.info(access.Role.Tab, text);
+            said.selected = if on { 1 } else { 0 };
+            said.place = k;
+            said.count = n;
+            self.say(i, said);
+            self.words_node(self.words_of(text, if on { 600 } else { 500 }, if on { t.text } else { t.quiet }), base.Node {});
+            self.draw_on(i, base.Shape.Box(base.part(0.5 - lit * 0.5, 8.0 * lit), base.part(1.0, -2.5), base.part(lit, -16.0 * lit), base.px(2.5), 1.2, t.accent));
+            self.end();
+        }
+        self.end();
+        if change {
+            self.again = 2;
+        }
+        return change;
+    }
+
+    // ---- dialogs
+
+    // if ui.dialog("Rename", &mut open) { ...; ui.end(); }   escape and the cross close it
+    func dialog(mut self, title: str, open: &mut bool, width: int = 420) -> bool {
+        id = self.id_of(title);
+        if !*open {
+            if self.popup_open(id) {
+                self.hide_popup(id);
+            }
+            return false;
+        }
+        if !self.popup_open(id) {
+            if self.state(id).open {
+                // it was closed with escape
+                self.state(id).open = false;
+                *open = false;
+                self.again = 2;
+                return false;
+            }
+            back = self.focus;
+            while len(self.popups) > self.nodes[self.top()].depth {
+                self.popups.pop();
+            }
+            self.popups.push(base.Popup { id, owner: 0 });
+            self.state(id).open = true;
+            self.state(id).number = float(back % 1000000007);
+            self.again = 2;
+        }
+        i = self.panel(id, base.Node { modal: true, gap: 12.0, pad_x: 20.0, pad_y: 18.0, fix_w: float(width), scroll_y: true }, access.Role.Dialog, title);
+        self.said[self.nodes[i].said].modal = true;
+        if !self.popup_open(id) {
+            self.state(id).open = false;
+            *open = false;
+        }
+        self.row();
+        self.heading(title, 2);
+        self.push();
+        name = self.words.close.clone();
+        if self.icon_button(icons.Icon.Close, name, small: true) {
+            *open = false;
+        }
+        self.end();
+        // the keyboard starts at the first thing in it, not at the cross
+        if self.spot_of.contains(id) && !self.focus_inside(self.nodes[i].depth) && (self.popups[len(self.popups) - 1].id == id) {
+            self.step_focus(false);
+            self.step_focus(false);
+            self.show_focus = false;
+        }
+        return true;
+    }
+
+    // a question with two answers. Some(true), Some(false), or None while nothing was said
+    func confirm(mut self, title: str, text: str, open: &mut bool, yes: str = "", danger: bool = false) -> Option[bool] {
+        mut answer: Option[bool] = None;
+        was = *open;
+        if self.dialog(title, open, 400) {
+            self.label(text, tone: widgets.Tone.Quiet);
+            self.row(justify: base.Align.End);
+            no = self.words.cancel.clone();
+            ok = if len(yes) > 0 { String.from(yes) } else { self.words.ok.clone() };
+            if self.button(no) {
+                *open = false;
+            }
+            if self.button(ok, if danger { widgets.Kind.Danger } else { widgets.Kind.Primary }) || self.shortcut("enter") {
+                *open = false;
+                answer = Some(true);
+            }
+            self.end();
+            self.end();
+        }
+        if was && !*open && answer.is_none() {
+            answer = Some(false);
+        }
+        return answer;
+    }
+
+    // a short message in the corner that goes away
+    func toast(mut self, text: str, tone: widgets.Tone = widgets.Tone.Normal, ms: int = 4000) {
+        kind = match tone { widgets.Tone.Good => 1, widgets.Tone.Danger => 2, _ => 0 };
+        self.toasts.push(base.Toast { text: String.from(text), until: self.now + ms, kind });
+        self.again = 2;
+    }
+}

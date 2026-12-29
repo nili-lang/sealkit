@@ -1,0 +1,68 @@
+// a user interface that is written down again for every frame. see README.md and demo.nili
+import access;
+import base;
+import charts;
+import data;
+import draw;
+import fields;
+import fonts;
+import icons;
+import menus;
+import pick;
+import system;
+import testing;
+import theme;
+import widgets;
+
+pub type Ui = base.Ui;
+pub type Align = base.Align;
+pub type Look = base.Look;
+pub type Kind = widgets.Kind;
+pub type Tone = widgets.Tone;
+pub type Icon = icons.Icon;
+pub type Color = draw.Color;
+pub type Point = draw.Point;
+pub type Rect = draw.Rect;
+pub type Theme = theme.Theme;
+pub type Date = pick.Date;
+pub type Column = data.Column;
+pub type Table = data.Table;
+pub type Series = charts.Series;
+
+// a window. then: while ui.frame() { ... }
+pub func open(title: str, width: int = 900, height: int = 640) -> Ui {
+    mut ui = base.make(false);
+    ui.add_window(0, title, width, height);
+    return ui;
+}
+
+// the same without anything to see, for tests
+pub func headless(width: int = 900, height: int = 640) -> Ui {
+    mut ui = base.make(true);
+    ui.add_window(0, "test", width, height);
+    return ui;
+}
+
+pub func rgb(hex: int, solid: float = 1.0) -> Color {
+    return draw.rgb(hex, solid);
+}
+
+pub func at(x: float, y: float) -> Point {
+    return draw.at(x, y);
+}
+
+pub func today() -> Date {
+    return pick.today();
+}
+
+pub func column(title: str, width: int = 120, align: Align = base.Align.Start, grow: bool = false) -> Column {
+    return data.column(title, width, align, grow);
+}
+
+pub func series(name: str, values: &Vec[float]) -> Series {
+    return charts.series(name, values);
+}
+
+pub func table() -> Table {
+    return data.new_table();
+}

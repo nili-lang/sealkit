@@ -1,0 +1,657 @@
+// finds the fonts of the system, and keeps the texts that were laid out
+import draw;
+import edit;
+import sdl;
+import std.fs;
+
+pub enum Face {
+    Text,
+    Mono,
+}
+
+pub struct Laid {
+    text: *sdl.TTF_Text,
+    w: float,
+    h: float,
+    key: uint = 0,
+}
+
+// an emoji out of a font that only has them in one size. the text has a gap there, and this goes into it
+pub struct Emoji {
+    texture: *sdl.SDL_Texture,
+    // where it is in the text that was laid out, and in the one that was asked for
+    at: int,
+    from: int,
+    bytes: int,
+}
+
+GAP = "\u{2003}\u{2005}";
+
+struct Open {
+    font: *sdl.TTF_Font,
+    face: Face,
+    weight: int,
+    size: int,
+    align_: int,
+}
+
+struct Kept {
+    text: *sdl.TTF_Text,
+    w: int,
+    h: int,
+    used: int,
+}
+
+struct Place {
+    file: String,
+    index: int,
+}
+
+pub struct Fonts {
+    scale: float = 1.0,
+    open: Vec[Open],
+    kept: Map[uint, Kept],
+    emojis: Map[uint, Vec[Emoji]],
+    // each one once for a window and a size
+    drawn: Map[uint, *sdl.SDL_Texture],
+    emoji: Vec[Place],
+    emoji_font: uint = 0,
+    // fonts for what the main one can't write, found when a letter needs one
+    extra: Vec[Place],
+    missing: Map[char, bool],
+    // a file for the text and one for code, instead of those of the system
+    own_text: String,
+    own_mono: String,
+    config: Config,
+    system: String,
+    now: int = 0,
+    // other fonts were picked, that waits until nothing is drawn with the old ones
+    stale: bool = false,
+}
+
+pub func fonts() -> Fonts {
+    ikwid {
+        system = from_c(sdl.SDL_GetPlatform());
+        return Fonts {
+            open: Vec.new(),
+            kept: Map.new(),
+            emojis: Map.new(),
+            drawn: Map.new(),
+            emoji: Vec.new(),
+            extra: Vec.new(),
+            missing: Map.new(),
+            own_text: String.new(),
+            own_mono: String.new(),
+            config: if system == "Linux" { load_config() } else { Config {} },
+            system: system,
+        };
+    }
+}
+
+// ---- fontconfig, looked up while running so that a program needs no more libraries
+
+struct Config {
+    ready: bool = false,
+    parse: uint = 0,
+    substitute: uint = 0,
+    defaults: uint = 0,
+    match_: uint = 0,
+    get_string: uint = 0,
+    get_int: uint = 0,
+    set_new: uint = 0,
+    set_add: uint = 0,
+    add_set: uint = 0,
+    destroy: uint = 0,
+    set_destroy: uint = 0,
+}
+
+struct Parse union { raw: uint, call: extern func(*u8) -> *u8 }
+
+struct Substitute union { raw: uint, call: extern func(*u8, *u8, i32) -> i32 }
+
+struct Match union { raw: uint, call: extern func(*u8, *u8, *i32) -> *u8 }
+
+struct GetString union { raw: uint, call: extern func(*u8, *u8, i32, **u8) -> i32 }
+
+struct GetInt union { raw: uint, call: extern func(*u8, *u8, i32, *i32) -> i32 }
+
+struct New union { raw: uint, call: extern func() -> *u8 }
+
+struct Add union { raw: uint, call: extern func(*u8, u32) -> i32 }
+
+struct AddSet union { raw: uint, call: extern func(*u8, *u8, *u8) -> i32 }
+
+struct Done union { raw: uint, call: extern func(*u8) }
+
+pub ikwid func find_function(library: *sdl.SDL_SharedObject, name: str) -> uint {
+    return uint(sdl.SDL_LoadFunction(library, name));
+}
+
+ikwid func load_config() -> Config {
+    lib = sdl.SDL_LoadObject("libfontconfig.so.1");
+    if uint(lib) == 0 {
+        return Config {};
+    }
+    return Config {
+        ready: true,
+        parse: find_function(lib, "FcNameParse"),
+        substitute: find_function(lib, "FcConfigSubstitute"),
+        defaults: find_function(lib, "FcDefaultSubstitute"),
+        match_: find_function(lib, "FcFontMatch"),
+        get_string: find_function(lib, "FcPatternGetString"),
+        get_int: find_function(lib, "FcPatternGetInteger"),
+        set_new: find_function(lib, "FcCharSetCreate"),
+        set_add: find_function(lib, "FcCharSetAddChar"),
+        add_set: find_function(lib, "FcPatternAddCharSet"),
+        destroy: find_function(lib, "FcPatternDestroy"),
+        set_destroy: find_function(lib, "FcCharSetDestroy"),
+    };
+}
+
+ikwid func ask(c: &Config, name: str, letter: int) -> Option[Place] {
+    if !c.ready {
+        return None;
+    }
+    nothing: *u8 = ptr_from(0);
+    done = Done { raw: c.destroy }.call;
+    want = Parse { raw: c.parse }.call(name);
+    if uint(want) == 0 {
+        return None;
+    }
+    if letter > 0 {
+        letters = New { raw: c.set_new }.call();
+        Add { raw: c.set_add }.call(letters, u32(letter));
+        AddSet { raw: c.add_set }.call(want, "charset", letters);
+        Done { raw: c.set_destroy }.call(letters);
+    }
+    Substitute { raw: c.substitute }.call(nothing, want, 0);
+    Done { raw: c.defaults }.call(want);
+    mut result: i32 = 0;
+    found = Match { raw: c.match_ }.call(nothing, want, ptr_to(result));
+    done(want);
+    if uint(found) == 0 {
+        return None;
+    }
+    mut file: *u8 = nothing;
+    mut index: i32 = 0;
+    ok = GetString { raw: c.get_string }.call(found, "file", 0, ptr_to(file)) == 0;
+    GetInt { raw: c.get_int }.call(found, "index", 0, ptr_to(index));
+    out = if ok { Some(Place { file: from_c(file), index: int(index) }) } else { None };
+    done(found);
+    return out;
+}
+
+// ---- the other systems have their fonts in one known place
+
+WINDOWS = "C:/Windows/Fonts/";
+MAC = "/System/Library/Fonts/";
+
+func first_there(dir: str, names: &Vec[str]) -> Option[Place] {
+    for name in names {
+        path = f"{dir}{name}";
+        if fs.exists(path) {
+            return Some(Place { file: path, index: 0 });
+        }
+    }
+    return None;
+}
+
+func others(system: str) -> Vec[String] {
+    mut out: Vec[String] = Vec.new();
+    if system == "Windows" {
+        for name in Vec.from(["seguiemj.ttf", "seguisym.ttf", "segoeui.ttf", "msyh.ttc", "YuGothR.ttc", "msgothic.ttc", "malgun.ttf", "Nirmala.ttc", "Nirmala.ttf", "LeelawUI.ttf", "ebrima.ttf", "gadugi.ttf"]) {
+            out.push(f"{WINDOWS}{name}");
+        }
+    } else {
+        for name in Vec.from(["Apple Color Emoji.ttc", "Apple Symbols.ttf", "PingFang.ttc", "Hiragino Sans GB.ttc", "ヒラギノ角ゴシック W3.ttc", "AppleSDGothicNeo.ttc", "GeezaPro.ttc", "SFArabic.ttf", "SFHebrew.ttf", "Kohinoor.ttc", "ThonburiUI.ttc"]) {
+            out.push(f"{MAC}{name}");
+        }
+        out.push(String.from("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"));
+    }
+    return out;
+}
+
+ikwid func open_at(p: &Place, size: int) -> *sdl.TTF_Font {
+    props = sdl.SDL_CreateProperties();
+    sdl.SDL_SetStringProperty(props, sdl.TTF_PROP_FONT_CREATE_FILENAME_STRING, p.file);
+    sdl.SDL_SetFloatProperty(props, sdl.TTF_PROP_FONT_CREATE_SIZE_FLOAT, f32(size));
+    sdl.SDL_SetNumberProperty(props, sdl.TTF_PROP_FONT_CREATE_FACE_NUMBER, p.index);
+    font = sdl.TTF_OpenFontWithProperties(props);
+    sdl.SDL_DestroyProperties(props);
+    return font;
+}
+
+pub func hash(start: uint, text: str) -> uint {
+    mut h = start;
+    for b in text.bytes() {
+        h = wrapping_mul(h ^ uint(b), 1099511628211);
+    }
+    return h;
+}
+
+pub func hash_int(start: uint, n: int) -> uint {
+    mut h = start;
+    for i in 0..8 {
+        h = wrapping_mul(h ^ uint((n >> (i * 8)) & 255), 1099511628211);
+    }
+    return h;
+}
+
+impl Fonts {
+    // font files of the program itself
+    func own(mut self, text: str, mono: str) {
+        if (len(text) == 0 || self.own_text == text) && (len(mono) == 0 || self.own_mono == mono) {
+            return;
+        }
+        if len(text) > 0 {
+            self.own_text = String.from(text);
+        }
+        if len(mono) > 0 {
+            self.own_mono = String.from(mono);
+        }
+        self.stale = true;
+    }
+
+    func where_is(&self, face: Face, weight: int) -> Option[Place] {
+        own = if face == Face.Mono { self.own_mono.clone() } else { self.own_text.clone() };
+        if len(own) > 0 {
+            return Some(Place { file: own, index: 0 });
+        }
+        if self.system == "Windows" {
+            if face == Face.Mono {
+                return first_there(WINDOWS, &Vec.from([if weight >= 600 { "consolab.ttf" } else { "consola.ttf" }, "cour.ttf"]));
+            }
+            return first_there(WINDOWS, &Vec.from([if weight >= 700 { "segoeuib.ttf" } else if weight >= 600 { "seguisb.ttf" } else { "segoeui.ttf" }, "arial.ttf"]));
+        }
+        if self.system == "macOS" {
+            if face == Face.Mono {
+                return first_there(MAC, &Vec.from(["SFNSMono.ttf", "Menlo.ttc", "Monaco.ttf"]));
+            }
+            return first_there(MAC, &Vec.from(["SFNS.ttf", "HelveticaNeue.ttc", "Helvetica.ttc"]));
+        }
+        // fontconfig counts weights in its own way
+        w = if weight >= 700 { 200 } else if weight >= 600 { 180 } else if weight >= 500 { 100 } else { 80 };
+        family = if face == Face.Mono { "monospace" } else { "Inter,Noto Sans,Cantarell,Ubuntu,DejaVu Sans,sans-serif" };
+        ikwid {
+            if let Some(p) = ask(&self.config, f"{family}:weight={w}:slant=0", 0) {
+                return Some(p);
+            }
+        }
+        return first_there("/usr/share/fonts/", &Vec.from(["truetype/dejavu/DejaVuSans.ttf", "TTF/DejaVuSans.ttf", "dejavu-sans-fonts/DejaVuSans.ttf", "noto/NotoSans-Regular.ttf"]));
+    }
+
+    func font(mut self, face: Face, weight: int, size: int, side: int = 0) -> *sdl.TTF_Font {
+        for o in &self.open {
+            if o.face == face && o.weight == weight && o.size == size && o.align_ == side {
+                return o.font;
+            }
+        }
+        place = self.where_is(face, weight).expect("no font was found, give one with ui.font(file)");
+        ikwid {
+            font = open_at(&place, size);
+            if uint(font) == 0 {
+                panic(f"cannot open the font {place.file}: {from_c(sdl.SDL_GetError())}");
+            }
+            sdl.TTF_SetFontHinting(font, sdl.TTF_HINTING_LIGHT_SUBPIXEL);
+            // a mac has one file with every weight in it, and SDL only sees the first
+            if weight >= 600 && sdl.TTF_GetFontWeight(font) < 500 && self.system != "Linux" {
+                sdl.TTF_SetFontStyle(font, u32(sdl.TTF_STYLE_BOLD));
+            }
+            if side > 0 {
+                sdl.TTF_SetFontWrapAlignment(font, if side == 1 { sdl.TTF_HORIZONTAL_ALIGN_CENTER } else { sdl.TTF_HORIZONTAL_ALIGN_RIGHT });
+            }
+            for p in &self.extra {
+                more = open_at(p, size);
+                if uint(more) != 0 {
+                    sdl.TTF_AddFallbackFont(font, more);
+                }
+            }
+            self.open.push(Open { font, face, weight, size, align_: side });
+            return font;
+        }
+    }
+
+    // a letter the font doesn't have: looks for one that does, once
+    func need(mut self, font: *sdl.TTF_Font, text: str) {
+        for c in text.chars() {
+            if int(c) < 0x250 || self.missing.contains(c) {
+                continue;
+            }
+            ikwid {
+                if sdl.TTF_FontHasGlyph(font, u32(int(c))) {
+                    continue;
+                }
+                self.missing.insert(c, true);
+                if int(c) == 0x200d || (int(c) >= 0xfe00 && int(c) <= 0xfe0f) {
+                    continue;
+                }
+                mut found: Option[Place] = None;
+                if self.config.ready {
+                    // the pictures are often in a text font too, but without color
+                    emoji = int(c) >= 0x1f000;
+                    found = ask(&self.config, if emoji { "emoji" } else { "sans-serif" }, int(c));
+                } else {
+                    for file in others(self.system) {
+                        p = Place { file: file.clone(), index: 0 };
+                        if fs.exists(file) {
+                            try = open_at(&p, 16);
+                            has = uint(try) != 0 && sdl.TTF_FontHasGlyph(try, u32(int(c)));
+                            if uint(try) != 0 {
+                                sdl.TTF_CloseFont(try);
+                            }
+                            if has {
+                                found = Some(p);
+                                break;
+                            }
+                        }
+                    }
+                }
+                if let Some(p) = found {
+                    if self.is_pictures(&p) {
+                        self.emoji.push(p);
+                        continue;
+                    }
+                    known = self.extra.any(func(e: &Place) -> bool { return e.file == p.file && e.index == p.index; });
+                    if !known {
+                        for o in &self.open {
+                            more = open_at(&p, o.size);
+                            if uint(more) != 0 {
+                                sdl.TTF_AddFallbackFont(o.font, more);
+                            }
+                        }
+                        self.extra.push(p);
+                    }
+                }
+            }
+        }
+    }
+
+    func is_pictures(&self, p: &Place) -> bool {
+        ikwid {
+            font = open_at(p, 16);
+            if uint(font) == 0 {
+                return false;
+            }
+            fixed = !sdl.TTF_FontIsScalable(font);
+            sdl.TTF_CloseFont(font);
+            return fixed;
+        }
+    }
+
+    // takes the emojis out of a text and puts gaps in
+    func take_emojis(mut self, r: *sdl.SDL_Renderer, text: str, pixels: int) -> (String, Vec[Emoji]) {
+        mut out = String.new();
+        mut found: Vec[Emoji] = Vec.new();
+        if len(self.emoji) == 0 {
+            return (String.from(text), found);
+        }
+        if self.emoji_font == 0 {
+            ikwid {
+                self.emoji_font = uint(open_at(&self.emoji[0], 109));
+            }
+        }
+        starts = edit.letters(text);
+        for i in 0..len(starts) - 1 {
+            letter = text.slice(starts[i], starts[i + 1]);
+            mut wanted = false;
+            for c in letter.chars() {
+                wanted = wanted || int(c) >= 0x1f000 || int(c) == 0xfe0f;
+            }
+            if wanted {
+                if let Some(t) = self.emoji_picture(r, letter, pixels) {
+                    found.push(Emoji { texture: t, at: len(out), from: starts[i], bytes: starts[i + 1] - starts[i] });
+                    out.push(GAP);
+                    continue;
+                }
+            }
+            out.push(letter);
+        }
+        return (out, found);
+    }
+
+    func emoji_picture(mut self, r: *sdl.SDL_Renderer, letter: str, pixels: int) -> Option[*sdl.SDL_Texture] {
+        key = hash(hash_int(wrapping_mul(uint(r), 31), pixels), letter);
+        if let Some(t) = self.drawn.get(key) {
+            return Some(t);
+        }
+        font: *sdl.TTF_Font = ptr_from(self.emoji_font);
+        ikwid {
+            if !sdl.TTF_FontHasGlyph(font, u32(int(letter.chars()[0]))) {
+                return None;
+            }
+            mut s = sdl.TTF_RenderText_Blended(font, letter, uint(len(letter)), sdl.SDL_Color { r: 255, g: 255, b: 255, a: 255 });
+            if uint(s) == 0 {
+                return None;
+            }
+            // in halves, one big step would skip most of the picture
+            size = max(1, int(float(pixels) * 1.2));
+            mut now = int(s.h.read());
+            while now > size {
+                next = max(size, now / 2);
+                w = max(1, int(s.w.read()) * next / now);
+                small = sdl.SDL_ScaleSurface(s, i32(w), i32(next), sdl.SDL_SCALEMODE_LINEAR);
+                sdl.SDL_DestroySurface(s);
+                s = small;
+                now = next;
+            }
+            t = sdl.SDL_CreateTextureFromSurface(r, s);
+            sdl.SDL_DestroySurface(s);
+            self.drawn.insert(key, t);
+            return Some(t);
+        }
+    }
+
+    // the emojis of a text with their places in it
+    func emojis_of(&self, t: &Laid) -> Vec[(*sdl.SDL_Texture, draw.Rect)] {
+        mut out: Vec[(*sdl.SDL_Texture, draw.Rect)] = Vec.new();
+        if !self.emojis.contains(t.key) {
+            return out;
+        }
+        for e in &self.emojis[t.key] {
+            r = self.place_in(t, e.at);
+            mut w: f32 = 0.0;
+            mut h: f32 = 0.0;
+            ikwid {
+                sdl.SDL_GetTextureSize(e.texture, ptr_to(w), ptr_to(h));
+            }
+            wide = float(w) / self.scale;
+            high = float(h) / self.scale;
+            out.push((e.texture, draw.Rect { x: r.x + (high * 1.04 - wide) / 2.0, y: r.y + (r.h - high) / 2.0, w: wide, h: high }));
+        }
+        return out;
+    }
+
+    // the text with its places worked out. wrap is the width it breaks at, 0 for none
+    func lay(mut self, r: *sdl.SDL_Renderer, engine: *sdl.TTF_TextEngine, text: str, size: float, weight: int = 400, face: Face = Face.Text, wrap: float = 0.0, side: int = 0, spaces: bool = false) -> Laid {
+        pixels = max(1, int(size * self.scale + 0.5));
+        width = if wrap > 0.0 { max(1, int(wrap * self.scale + 0.5)) } else { 0 };
+        mut key = hash_int(14695981039346656037, int(uint(engine) % 1099511627776));
+        key = hash_int(key, pixels * 100000 + weight * 10 + side * 2 + if face == Face.Mono { 1 } else { 0 });
+        key = hash_int(key, width * 2 + if spaces { 1 } else { 0 });
+        key = hash(key, text);
+        if self.kept.contains(key) {
+            self.kept[key].used = self.now;
+            k = self.kept[key];
+            return Laid { text: k.text, w: float(k.w) / self.scale, h: float(k.h) / self.scale, key: key };
+        }
+        font = self.font(face, weight, pixels, side);
+        self.need(font, text);
+        let (plain, emojis) = self.take_emojis(r, text, pixels);
+        ikwid {
+            made = sdl.TTF_CreateText(engine, font, plain, uint(len(plain)));
+            if uint(made) == 0 {
+                panic(f"cannot lay out a text: {from_c(sdl.SDL_GetError())}");
+            }
+            if spaces {
+                sdl.TTF_SetTextWrapWhitespaceVisible(made, true);
+            }
+            if width > 0 {
+                sdl.TTF_SetTextWrapWidth(made, i32(width));
+            }
+            mut w: i32 = 0;
+            mut h: i32 = 0;
+            sdl.TTF_GetTextSize(made, ptr_to(w), ptr_to(h));
+            if len(text) == 0 {
+                h = sdl.TTF_GetFontHeight(font);
+            }
+            self.kept.insert(key, Kept { text: made, w: int(w), h: int(h), used: self.now });
+            if len(emojis) > 0 {
+                self.emojis.insert(key, emojis);
+            }
+            return Laid { text: made, w: float(int(w)) / self.scale, h: float(int(h)) / self.scale, key: key };
+        }
+    }
+
+    // lets go of what was not used for a while
+    func tidy(mut self) {
+        self.now += 1;
+        if self.now % 120 != 0 {
+            return;
+        }
+        mut old: Vec[uint] = Vec.new();
+        for key, k in self.kept {
+            if self.now - k.used > 120 {
+                old.push(key);
+            }
+        }
+        for key in old {
+            ikwid {
+                sdl.TTF_DestroyText(self.kept[key].text);
+            }
+            self.kept.remove(key);
+            self.emojis.remove(key);
+        }
+    }
+
+    // every text goes, before its window does or when the scale is another one
+    func forget(mut self) {
+        for _, k in self.kept {
+            ikwid {
+                sdl.TTF_DestroyText(k.text);
+            }
+        }
+        for _, t in self.drawn {
+            ikwid {
+                sdl.SDL_DestroyTexture(t);
+            }
+        }
+        self.kept.clear();
+        self.emojis.clear();
+        self.drawn.clear();
+    }
+
+    func renew(mut self) {
+        if self.stale {
+            self.stale = false;
+            self.forget();
+            // shortcut: the fonts that were open stay in memory, that matters when a program changes them all the time
+            self.open.clear();
+        }
+    }
+
+    // where the letter at a byte is, in points
+    func place(&self, t: &Laid, at: int) -> draw.Rect {
+        return self.place_in(t, self.gap_place(t, at));
+    }
+
+    func place_in(&self, t: &Laid, at: int) -> draw.Rect {
+        mut s = sdl.TTF_SubString {};
+        ikwid {
+            sdl.TTF_GetTextSubString(t.text, i32(at), ptr_to(s));
+        }
+        return self.points(&s);
+    }
+
+    func points(&self, s: &sdl.TTF_SubString) -> draw.Rect {
+        return draw.Rect {
+            x: float(int(s.rect.x)) / self.scale,
+            y: float(int(s.rect.y)) / self.scale,
+            w: float(int(s.rect.w)) / self.scale,
+            h: float(int(s.rect.h)) / self.scale,
+        };
+    }
+
+    // the byte a click means, the nearer side of the letter under it
+    func byte_at(&self, t: &Laid, x: float, y: float) -> int {
+        mut s = sdl.TTF_SubString {};
+        px = int(x * self.scale);
+        ikwid {
+            sdl.TTF_GetTextSubStringForPoint(t.text, i32(px), i32(int(y * self.scale)), ptr_to(s));
+        }
+        after = px > int(s.rect.x) + int(s.rect.w) / 2;
+        at = int(s.offset) + if after { int(s.length) } else { 0 };
+        mut to = at;
+        if self.emojis.contains(t.key) {
+            for e in &self.emojis[t.key] {
+                if e.at + len(GAP) <= at {
+                    to += e.bytes - len(GAP);
+                } else if e.at < at {
+                    // into the gap: the first half of it is before the emoji
+                    to += e.at - at + if at - e.at > 3 { e.bytes } else { 0 };
+                }
+            }
+        }
+        return to;
+    }
+
+    // the left side of a letter, or the end of the text
+    func edge(&self, t: &Laid, at: int, size: int) -> draw.Rect {
+        if at < size {
+            return self.place(t, at);
+        }
+        boxes = self.boxes(t, 0, size);
+        if len(boxes) == 0 {
+            return self.place(t, 0);
+        }
+        last = boxes[len(boxes) - 1];
+        return draw.Rect { x: last.x + last.w, y: last.y, w: 0.0, h: last.h };
+    }
+
+    // one box for each line that a part of the text is on
+    func boxes(&self, t: &Laid, a: int, b: int) -> Vec[draw.Rect] {
+        mut out: Vec[draw.Rect] = Vec.new();
+        if b <= a {
+            return out;
+        }
+        from = self.gap_place(t, a);
+        to = self.gap_place(t, b);
+        mut count: i32 = 0;
+        ikwid {
+            list = sdl.TTF_GetTextSubStringsForRange(t.text, i32(from), i32(to - from), ptr_to(count));
+            if uint(list) == 0 {
+                return out;
+            }
+            mut line = -1;
+            for i in 0..int(count) {
+                s = list.offset(i).read().read();
+                if int(s.length) == 0 {
+                    continue;
+                }
+                r = self.points(&s);
+                n = len(out);
+                if int(s.line_index) != line || n == 0 {
+                    line = int(s.line_index);
+                    out.push(r);
+                } else {
+                    x = min(out[n - 1].x, r.x);
+                    out[n - 1].w = max(out[n - 1].x + out[n - 1].w, r.x + r.w) - x;
+                    out[n - 1].x = x;
+                }
+            }
+            sdl.SDL_free(ptr_from(uint(list)));
+        }
+        return out;
+    }
+
+    func gap_place(&self, t: &Laid, at: int) -> int {
+        mut to = at;
+        if self.emojis.contains(t.key) {
+            for e in &self.emojis[t.key] {
+                if e.from < at {
+                    to += len(GAP) - e.bytes;
+                }
+            }
+        }
+        return to;
+    }
+}

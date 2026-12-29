@@ -1,0 +1,393 @@
+// everything sealkit has, one page for each kind.   nili run gallery.nili
+// with a folder it makes a picture of each page there and stops
+import sealkit;
+import std.math;
+
+struct Page {
+    name: str,
+    icon: sealkit.Icon,
+}
+
+struct App {
+    page: int = 0,
+    sends: bool = true,
+    half: bool = false,
+    wifi: bool = true,
+    size: int = 1,
+    look: int = 0,
+    volume: float = 40.0,
+    days: int = 5,
+    clicks: int = 0,
+    name: String,
+    secret: String,
+    find: String,
+    note: String,
+    code: String,
+    amount: float = 12.5,
+    count: int = 3,
+    city: int = 5,
+    fruit: int = 0,
+    tab: int = 0,
+    day: sealkit.Date,
+    color: sealkit.Color,
+    dialog: bool = false,
+    ask: bool = false,
+    second: bool = false,
+    grid: bool = true,
+    files: Vec[File],
+    table: sealkit.Table,
+    row: int = 2,
+    tree: String,
+    ways: Vec[sealkit.Point],
+    order: Vec[String],
+}
+
+struct File {
+    name: String,
+    size: int,
+    kind: str,
+}
+
+func new() -> App {
+    kinds = ["Text", "Image", "Sound", "Code"];
+    mut files: Vec[File] = Vec.new();
+    for i in 0..5000 {
+        files.push(File { name: f"file {i * 7919 % 5000:04}", size: i * 7717 % 90000, kind: kinds[i * 31 % 4] });
+    }
+    return App {
+        name: String.from("Nili"),
+        secret: String.from("ringed seal"),
+        find: String.new(),
+        note: String.from("Dear diary,\n\ntoday I saw a seal 🦭 on the ice. It looked at me for a long time, and then it went back into the water as if nothing had happened.\n\nğüşiöç ĞÜŞİÖÇ, 日本語, مرحبا"),
+        code: String.from("func main() {\n    for i in 0..3 {\n        print(\"arp\", i);\n    }\n}"),
+        day: sealkit.Date { year: 2027, month: 2, day: 14 },
+        color: sealkit.rgb(0x2f8fd0),
+        files,
+        table: sealkit.table(),
+        tree: String.from("src/main.nili"),
+        ways: Vec.new(),
+        order: Vec.from([String.from("Fish"), String.from("Squid"), String.from("Shrimp"), String.from("Crab")]),
+    };
+}
+
+func basics(ui: &mut sealkit.Ui, a: &mut App) {
+    ui.row(wrap: true);
+    if ui.button("Save", kind: sealkit.Kind.Primary, icon: sealkit.Icon.Save) {
+        a.clicks += 1;
+        ui.toast("Saved", sealkit.Tone.Good);
+    }
+    ui.button("Cancel");
+    ui.button("Delete", kind: sealkit.Kind.Danger, icon: sealkit.Icon.Trash);
+    ui.button("Quiet", kind: sealkit.Kind.Ghost);
+    ui.next_is(disabled: true);
+    ui.button("Not now");
+    ui.next_is(tip: "Three things happened while you were away");
+    ui.icon_button(sealkit.Icon.Bell, "Notifications");
+    ui.badge("new");
+    ui.badge("late", sealkit.Tone.Warning);
+    ui.end();
+    ui.card();
+    ui.check("Send me news", &mut a.sends);
+    ui.toggle("Wireless", &mut a.wifi);
+    ui.row(gap: 18);
+    ui.radio("Small", &mut a.size, 0);
+    ui.radio("Medium", &mut a.size, 1);
+    ui.radio("Large", &mut a.size, 2);
+    ui.end();
+    ui.choice("View", &mut a.look, &Vec.from(["List", "Grid", "Calendar"]));
+    ui.label(f"Volume {a.volume:.0}");
+    ui.slider("Volume", &mut a.volume, 0.0, 100.0);
+    ui.slider_int("Days", &mut a.days, 1, 7);
+    ui.progress("Loading", a.volume / 100.0);
+    ui.end();
+    ui.note("Everything is fine.", sealkit.Tone.Good);
+    ui.note("The disk is nearly full.", sealkit.Tone.Warning);
+    ui.note("The file could not be read.", sealkit.Tone.Danger);
+    if ui.section("More", open: true) {
+        ui.row();
+        ui.spinner();
+        ui.label("Still working on it.");
+        ui.link("nili-lang.org", "https://www.nili-lang.org");
+        ui.end();
+        ui.code("nili add sealkit");
+        ui.end();
+    }
+}
+
+func icons_page(ui: &mut sealkit.Ui) {
+    ui.row(wrap: true, gap: 14);
+    for i in [
+        sealkit.Icon.Check, sealkit.Icon.Minus, sealkit.Icon.Plus, sealkit.Icon.Close, sealkit.Icon.Up, sealkit.Icon.Down, sealkit.Icon.Left, sealkit.Icon.Right,
+        sealkit.Icon.Search, sealkit.Icon.Menu, sealkit.Icon.More, sealkit.Icon.Settings, sealkit.Icon.Trash, sealkit.Icon.Edit, sealkit.Icon.Copy, sealkit.Icon.Cut,
+        sealkit.Icon.Paste, sealkit.Icon.Folder, sealkit.Icon.File, sealkit.Icon.Save, sealkit.Icon.Open, sealkit.Icon.User, sealkit.Icon.Users, sealkit.Icon.Heart,
+        sealkit.Icon.Star, sealkit.Icon.Play, sealkit.Icon.Pause, sealkit.Icon.Stop, sealkit.Icon.Info, sealkit.Icon.Warning, sealkit.Icon.Error, sealkit.Icon.Eye,
+        sealkit.Icon.EyeOff, sealkit.Icon.Calendar, sealkit.Icon.Clock, sealkit.Icon.Download, sealkit.Icon.Upload, sealkit.Icon.Refresh, sealkit.Icon.Link, sealkit.Icon.Lock,
+        sealkit.Icon.Unlock, sealkit.Icon.Bell, sealkit.Icon.Home, sealkit.Icon.Moon, sealkit.Icon.Sun, sealkit.Icon.Undo, sealkit.Icon.Redo, sealkit.Icon.Mail,
+        sealkit.Icon.Chat, sealkit.Icon.Image, sealkit.Icon.Music, sealkit.Icon.Video, sealkit.Icon.Code, sealkit.Icon.Terminal, sealkit.Icon.Chart, sealkit.Icon.Filter,
+        sealkit.Icon.Sort, sealkit.Icon.Pin, sealkit.Icon.Tag, sealkit.Icon.Bold, sealkit.Icon.Italic, sealkit.Icon.List, sealkit.Icon.Grid, sealkit.Icon.Expand,
+        sealkit.Icon.Send, sealkit.Icon.Power, sealkit.Icon.Seal,
+    ] {
+        ui.icon(i, 40);
+    }
+    ui.end();
+}
+
+func fields(ui: &mut sealkit.Ui, a: &mut App) {
+    ui.row(gap: 12);
+    ui.field("Name", &mut a.name, "What are you called?");
+    ui.field("Password", &mut a.secret, password: true);
+    ui.end();
+    ui.row(gap: 12);
+    ui.search("Search", &mut a.find);
+    ui.number("Amount", &mut a.amount, 0.5);
+    ui.whole("Count", &mut a.count, 1, 0, 10);
+    ui.end();
+    ui.area("Diary", &mut a.note, height: 170);
+    ui.area("Program", &mut a.code, height: 130, code: true);
+    ui.selectable("Hint", "This text can only be read, but it can be selected and copied.");
+}
+
+func pickers(ui: &mut sealkit.Ui, a: &mut App) {
+    ui.row(gap: 12, wrap: true);
+    ui.combo("Fruit", &mut a.fruit, &Vec.from(["Apple", "Pear", "Quince"]), 150);
+    ui.combo("City", &mut a.city, &Vec.from(["Adana", "Ankara", "Antalya", "Bursa", "Edirne", "İstanbul", "İzmir", "Kars", "Konya", "Rize", "Sinop", "Van"]), 170);
+    ui.date("Birthday", &mut a.day);
+    ui.color("Color", &mut a.color);
+    ui.end();
+    ui.tabs("Parts", &mut a.tab, &Vec.from(["General", "Sound", "Keys"]));
+    ui.label(["These are the general settings.", "It is quiet here.", "Press something."][a.tab], tone: sealkit.Tone.Quiet);
+    ui.row();
+    if ui.menu_button("Actions", sealkit.Icon.Down) {
+        ui.menu_item("Rename", "f2", sealkit.Icon.Edit);
+        ui.menu_item("Copy", "ctrl+c", sealkit.Icon.Copy);
+        if ui.submenu("Send to", sealkit.Icon.Send) {
+            ui.menu_item("Mail");
+            ui.menu_item("Printer");
+            ui.end();
+        }
+        ui.separator();
+        ui.menu_item("Delete", "delete", sealkit.Icon.Trash, tone: sealkit.Tone.Danger);
+        ui.end();
+    }
+    if ui.button("Open a dialog") {
+        a.dialog = true;
+    }
+    if ui.button("Ask something", kind: sealkit.Kind.Danger) {
+        a.ask = true;
+    }
+    if ui.button("One more window") {
+        a.second = true;
+    }
+    if ui.button("Pick a file", icon: sealkit.Icon.Open) {
+        ui.ask_open("file", &Vec.from(["Pictures: png jpg", "Everything: *"]));
+    }
+    ui.end();
+    if let Some(files) = ui.chosen("file") {
+        said = if len(files) > 0 { files.join(", ") } else { String.from("No file then") };
+        ui.toast(said);
+    }
+    if ui.dialog("Rename", &mut a.dialog) {
+        ui.label("What should it be called?", tone: sealkit.Tone.Quiet);
+        ui.field("New name", &mut a.name);
+        ui.row(justify: sealkit.Align.End);
+        if ui.button("Rename it", kind: sealkit.Kind.Primary) || ui.entered() {
+            a.dialog = false;
+        }
+        ui.end();
+        ui.end();
+    }
+    if let Some(yes) = ui.confirm("Delete the diary?", "It can't be brought back.", &mut a.ask, "Delete", danger: true) {
+        ui.toast(if yes { "Gone" } else { "It stays" }, if yes { sealkit.Tone.Danger } else { sealkit.Tone.Normal });
+    }
+    if ui.window("Another window", &mut a.second) {
+        ui.column(pad: 20);
+        ui.heading("Hello from here", 2);
+        ui.field("Name", &mut a.name);
+        ui.end();
+        ui.end();
+    }
+}
+
+
+func rows(ui: &mut sealkit.Ui, a: &mut App) {
+    columns = Vec.from([sealkit.column("Name", 180, grow: true), sealkit.column("Size", 100, sealkit.Align.End), sealkit.column("Kind", 110)]);
+    count = len(a.files);
+    shown = ui.table("Files", &columns, count, &mut a.table, height: 230);
+    if ui.sorted() {
+        by = a.table.by;
+        down = a.table.down;
+        a.files.sort_by(func(x: &File, y: &File) -> bool {
+            less = match by { 1 => x.size < y.size, 2 => x.kind < y.kind, _ => x.name < y.name };
+            same = match by { 1 => x.size == y.size, 2 => x.kind == y.kind, _ => x.name == y.name };
+            return !same && less != down;
+        });
+    }
+    for r in shown {
+        ui.table_row(r);
+        ui.cell(a.files[r].name);
+        ui.cell(f"{a.files[r].size} kB", sealkit.Tone.Quiet);
+        ui.cell(a.files[r].kind);
+        ui.end();
+    }
+    ui.table_end();
+    ui.row(gap: 12, align: sealkit.Align.Start);
+    ui.column(grow: 1);
+    for i in ui.list("Numbers", 1000000, &mut a.row, height: 190) {
+        ui.item(i);
+        ui.icon(sealkit.Icon.Tag, 15, sealkit.Tone.Quiet);
+        ui.label(f"Row {i + 1} of a million", wrap: false);
+        ui.end();
+    }
+    ui.list_end();
+    ui.end();
+    ui.column(grow: 1);
+    ui.tree("Project", &mut a.tree, height: 190, look: sealkit.Look.Card);
+    if ui.branch("src", open: true) {
+        ui.leaf("main.nili");
+        ui.leaf("parser.nili");
+        if ui.branch("codegen") {
+            ui.leaf("expr.nili");
+            ui.branch_end();
+        }
+        ui.branch_end();
+    }
+    if ui.branch("docs") {
+        ui.leaf("language.md");
+        ui.branch_end();
+    }
+    ui.leaf("README.md");
+    ui.tree_end();
+    ui.end();
+    ui.end();
+}
+
+func charts(ui: &mut sealkit.Ui, a: &App) {
+    months = Vec.from(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
+    one = sealkit.series("Ringed seals", &Vec.from([120.0, 135.0, 150.0, 170.0, 160.0, 140.0, 110.0, 95.0, 100.0, 115.0, 130.0, 142.0]));
+    two = sealkit.series("Harp seals", &Vec.from([80.0, 82.0, 95.0, 130.0, 145.0, 150.0, 138.0, 120.0, 98.0, 90.0, 84.0, 79.0]));
+    ui.line_chart("Seals seen", &months, &Vec.from([one, two]), 190, area: true);
+    ui.row(gap: 24, align: sealkit.Align.Start);
+    ui.column(grow: 1);
+    ui.bar_chart("Fish eaten", &Vec.from(["Mon", "Tue", "Wed", "Thu", "Fri"]), &Vec.from([sealkit.series("Herring", &Vec.from([12.0, 9.0, 14.0, 8.0, 17.0])), sealkit.series("Cod", &Vec.from([5.0, 7.0, 3.0, 9.0, 6.0]))]), 190);
+    ui.end();
+    ui.column(grow: 1);
+    ui.pie_chart("Time of a seal", &Vec.from(["Sleep", "Swim", "Eat", "Arp"]), &Vec.from([11.0, 8.0, 3.0, 2.0]), 170);
+    ui.end();
+    ui.end();
+}
+
+func paint(ui: &mut sealkit.Ui, a: &mut App) {
+    ui.label("Draw with the mouse, or drag the names into another order.", tone: sealkit.Tone.Quiet);
+    r = ui.canvas("Paper", height: 240, look: sealkit.Look.Card);
+    if ui.held_down() {
+        a.ways.push(ui.mouse());
+    }
+    mut wave: Vec[sealkit.Point] = Vec.new();
+    for i in 0..=60 {
+        x = r.w * float(i) / 60.0;
+        wave.push(sealkit.at(x, 190.0 + math.sin(float(i) / 4.0) * 9.0));
+    }
+    ui.draw_line(&wave, 3.0);
+    ui.draw_icon(sealkit.Icon.Seal, r.w / 2.0 - 50.0, 80.0, 100);
+    ui.draw_circle(r.w - 60.0, 50.0, 24.0, Some(sealkit.rgb(0xe9b95c)));
+    ui.draw_line(&a.ways, 3.0, Some(sealkit.rgb(0xc2571a)));
+    ui.row();
+    mut from = -1;
+    mut to = -1;
+    for i in 0..len(a.order) {
+        ui.row(pad: 10, look: sealkit.Look.Card);
+        ui.label(a.order[i], wrap: false);
+        ui.end();
+        ui.draggable(a.order[i]);
+        if let Some(what) = ui.dropped() {
+            from = a.order.index_of(&what).unwrap_or(-1);
+            to = i;
+        }
+    }
+    ui.end();
+    if from >= 0 && to >= 0 {
+        what = a.order.remove(from);
+        a.order.insert(to, what);
+    }
+}
+
+func view(ui: &mut sealkit.Ui, a: &mut App, pages: &Vec[Page]) {
+    ui.menu_bar();
+    if ui.menu("File") {
+        ui.menu_item("New", "ctrl+n", sealkit.Icon.File);
+        ui.menu_item("Open", "ctrl+o", sealkit.Icon.Open);
+        ui.separator();
+        if ui.menu_item("Quit", "ctrl+q") {
+            ui.quit();
+        }
+        ui.end();
+    }
+    if ui.menu("View") {
+        dark = ui.is_dark();
+        if ui.menu_item("Dark", "ctrl+d", checked: if dark { 1 } else { 0 }) {
+            ui.set_dark(!dark);
+        }
+        if ui.menu_item("Grid", checked: if a.grid { 1 } else { 0 }) {
+            a.grid = !a.grid;
+        }
+        ui.end();
+    }
+    ui.end();
+    if ui.shortcut("ctrl+q") {
+        ui.quit();
+    }
+    if ui.shortcut("ctrl+d") {
+        dark = ui.is_dark();
+        ui.set_dark(!dark);
+    }
+    ui.row(gap: 0, grow: 1, align: sealkit.Align.Start);
+    ui.column(pad: 10, gap: 2, width: 170, look: sealkit.Look.Panel);
+    for i, p in pages {
+        if ui.nav(p.name, a.page == i, p.icon) {
+            a.page = i;
+        }
+    }
+    ui.end();
+    ui.scroll(pages[a.page].name, pad: 20, gap: 14);
+    ui.heading(pages[a.page].name);
+    match a.page {
+        0 => { basics(ui, a); }
+        1 => { fields(ui, a); }
+        2 => { pickers(ui, a); }
+        3 => { rows(ui, a); }
+        4 => { charts(ui, a); }
+        5 => { paint(ui, a); }
+        _ => { icons_page(ui); }
+    }
+    ui.end();
+    ui.end();
+}
+
+func main() {
+    pages = Vec.from([
+        Page { name: "Basics", icon: sealkit.Icon.Home }, Page { name: "Fields", icon: sealkit.Icon.Edit }, Page { name: "Pickers", icon: sealkit.Icon.Calendar },
+        Page { name: "Rows", icon: sealkit.Icon.List }, Page { name: "Charts", icon: sealkit.Icon.Chart }, Page { name: "Drawing", icon: sealkit.Icon.Image }, Page { name: "Icons", icon: sealkit.Icon.Star },
+    ]);
+    mut a = new();
+    if arg_count() < 2 {
+        mut ui = sealkit.open("Sealkit gallery", 960, 700);
+        while ui.frame() {
+            view(&mut ui, &mut a, &pages);
+        }
+        return;
+    }
+    mut ui = sealkit.headless(960, 700);
+    for dark in [false, true] {
+        ui.set_dark(dark);
+        for i, p in &pages {
+            a.page = i;
+            for _ in 0..4 {
+                ui.frame();
+                view(&mut ui, &mut a, &pages);
+            }
+            ui.frame();
+            ui.picture_to(f"{arg(1)}/{p.name}{if dark { " dark" } else { "" }}.png").unwrap();
+            view(&mut ui, &mut a, &pages);
+        }
+    }
+}

@@ -1,0 +1,770 @@
+// fields to write in: one line, many lines, passwords and numbers
+import access;
+import base;
+import draw;
+import edit;
+import fonts;
+import icons;
+import menus;
+import sdl;
+import std.math;
+import widgets;
+
+pub trait Fields {}
+
+struct Line {
+    from: int,
+    to: int,
+    y: float,
+    h: float,
+}
+
+pub struct Wrote {
+    changed: bool = false,
+    entered: bool = false,
+}
+
+struct How {
+    many: bool = false,
+    password: bool = false,
+    code: bool = false,
+    read_only: bool = false,
+    wrap: bool = true,
+    frame: bool = true,
+    icon: icons.Icon = icons.Icon.None,
+    role: access.Role = access.Role.Field,
+    height: float = 0.0,
+    grow: float = 0.0,
+}
+
+func dots(n: int) -> String {
+    return "•".repeat(n);
+}
+
+impl Fields for base.Ui {
+    // one line. true when the text changed. ask ui.entered() for the enter key
+    func field(mut self, name: str, text: &mut String, hint: str = "", icon: icons.Icon = icons.Icon.None, password: bool = false, read_only: bool = false) -> bool {
+        r = self.write(name, text, hint, How { password, icon, read_only, role: if password { access.Role.Password } else { access.Role.Field } });
+        self.enter = r.entered;
+        return r.changed;
+    }
+
+    func search(mut self, name: str, text: &mut String) -> bool {
+        r = self.write(name, text, name, How { icon: icons.Icon.Search, role: access.Role.Search });
+        self.enter = r.entered;
+        return r.changed;
+    }
+
+    // was enter pressed in the field that came last
+    func entered(&self) -> bool {
+        return self.enter;
+    }
+
+    // many lines. code has letters of one width and takes the tab key, shift and tab leaves it
+    func area(mut self, name: str, text: &mut String, hint: str = "", height: int = 140, grow: int = 0, code: bool = false, wrap: bool = true, read_only: bool = false) -> bool {
+        return self.write(name, text, hint, How { many: true, code, wrap, read_only, height: float(height), grow: float(grow), role: access.Role.Area }).changed;
+    }
+
+    // a text that can be selected and copied
+    func selectable(mut self, name: str, text: str, code: bool = false) {
+        mut copy = String.from(text);
+        self.write(name, &mut copy, "", How { many: true, read_only: true, frame: false, code, height: -1.0, role: access.Role.Area });
+    }
+
+    func write(mut self, name: str, text: &mut String, hint: str, how: How) -> Wrote {
+        id = self.id_of(name);
+        inner = fonts.hash_int(id, 1);
+        if !self.edits.contains(id) {
+            self.edits.insert(id, edit.new());
+        }
+        d = self.did(id);
+        t = self.theme;
+        off = self.is_disabled();
+        show = how.password && self.state(id).open;
+        size = t.size;
+        face = if how.code { fonts.Face.Mono } else { fonts.Face.Text };
+        self.edits[id].fit(*text);
+        old = text.clone();
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_TEXT);
+        }
+        // the place of the letters in the last frame, everything about the mouse is measured from it
+        r = self.rect_of(inner);
+        known = r.w > 0.0;
+        room = if known { r.w } else { 200.0 };
+        wrap = how.many && how.wrap;
+        high = math.ceil(self.lay("Ag", size, 400, face).h);
+
+        mut entered = false;
+        if d.focus && !off {
+            entered = self.write_keys(id, inner, text, &how, room, high, show);
+        }
+        if self.acted == id && !how.read_only {
+            if self.act_code == 20 {
+                value = self.act_text.clone();
+                n = len(*text);
+                self.edits[id].replace(text, 0, n, value);
+            } else if self.act_code == 10 {
+                value = self.act_text.clone();
+                self.edits[id].write(text, value);
+            }
+        }
+        if self.acted == id && self.act_code == 18 {
+            a = letter_place(*text, self.act_from);
+            b = letter_place(*text, self.act_to);
+            self.edits[id].select(a, b);
+        }
+
+        // what is seen: dots for a password, and what an input method is still putting together
+        mut shown = text.clone();
+        mut caret = self.edits[id].cursor;
+        mut from = self.edits[id].from();
+        mut to = self.edits[id].to();
+        mut under_from = -1;
+        mut under_to = -1;
+        if how.password && !show {
+            starts = edit.letters(*text);
+            shown = dots(len(starts) - 1);
+            caret = count_before(&starts, caret) * 3;
+            from = count_before(&starts, from) * 3;
+            to = count_before(&starts, to) * 3;
+        } else if d.focus && len(self.composing) > 0 {
+            part = self.composing.clone();
+            shown.insert(caret, part);
+            under_from = caret;
+            under_to = caret + len(part);
+            letters = part.chars();
+            mut into = 0;
+            for k in 0..min(self.compose_at, len(letters)) {
+                into += len(to_string(letters[k]));
+            }
+            caret += into;
+            from = caret;
+            to = caret;
+        }
+        lines = self.lines_of(shown, size, face, if wrap { room } else { 0.0 }, high, how.many);
+        whole = if len(lines) > 0 { lines[len(lines) - 1].y + lines[len(lines) - 1].h } else { high };
+
+        // the mouse puts the cursor somewhere, twice takes a word, three times a line
+        if (d.down || self.clicked == id) && known && self.mouse_surface == self.nodes[self.top()].surface && (self.pressed || abs(self.moved_x) + abs(self.moved_y) > 0.0) && !(self.dragging) {
+            sx = self.state(inner).scroll_x;
+            at = self.byte_near(shown, &lines, self.mouse_x - r.x + (if how.many { 0.0 } else { sx }), self.mouse_y - r.y, size, face, if wrap { room } else { 0.0 });
+            place = if how.password && !show {
+                starts = edit.letters(*text);
+                starts[min(at / 3, len(starts) - 1)]
+            } else {
+                snap(*text, at)
+            };
+            if self.pressed {
+                shift = self.shift_down();
+                if self.clicks == 2 {
+                    a = edit.word_before(*text, min(len(*text), edit.after(*text, place)));
+                    b = edit.word_after(*text, a);
+                    plain = text.slice(a, b).trim_end();
+                    self.edits[id].select(a, a + len(plain));
+                } else if self.clicks >= 3 {
+                    let (a, b) = edit.line_around(*text, place);
+                    self.edits[id].select(a, b);
+                } else {
+                    self.edits[id].go(place, shift);
+                }
+            } else if self.held && self.clicks == 1 {
+                self.edits[id].go(place, true);
+            }
+            self.state(id).seen = self.frame_count;
+            self.state(id).whole = self.now;
+            if !(how.password && !show) {
+                caret = self.edits[id].cursor;
+                from = self.edits[id].from();
+                to = self.edits[id].to();
+            }
+            self.again = 2;
+        }
+        changed = *text != old;
+        if changed {
+            self.again = 2;
+        }
+        if changed || self.edits[id].cursor != int(self.state(id).number) {
+            // the cursor starts to blink again wherever it goes
+            self.state(id).number = float(self.edits[id].cursor);
+            self.state(id).whole = self.now;
+            self.state(id).want_x = 1.0;
+        }
+
+        // ---- the box
+        frame = how.frame;
+        said_name = if len(self.next.name) > 0 { self.next.name.clone() } else { String.from(name) };
+        mut n = base.Node {
+            id, dir: base.Dir.Row, gap: 8.0, pad_x: if frame { 11.0 } else { 0.0 }, pad_y: if frame && how.many { 8.0 } else { 0.0 }, align_: if how.many { base.Align.Start } else { base.Align.Center },
+            back: if frame { t.panel.fade(if off { 0.5 } else { 1.0 }) } else { draw.Color {} }, edge: if !frame { draw.Color {} } else if d.focus { t.accent } else if d.hover { draw.mix(t.line, t.accent, 0.5) } else { t.line },
+            radius: if frame { t.radius } else { 2.0 }, hit: true, focusable: true, ring: frame && !how.read_only, fill: true, min_w: if how.role == access.Role.Number { 56.0 } else { 80.0 }, takes_tab: how.code && !how.read_only, takes_enter: how.many,
+        };
+        n.grow = if self.nodes[self.top()].dir == base.Dir.Row { 1.0 } else { how.grow };
+        if !how.many {
+            n.fix_h = t.control;
+        } else if how.height > 0.0 {
+            if how.grow > 0.0 {
+                n.min_h = how.height;
+            } else {
+                n.fix_h = how.height;
+            }
+        }
+        box = self.open(n);
+        told = if how.password { dots(len(edit.letters(*text)) - 1) } else { text.clone() };
+        mut said = access.info(how.role, said_name, told);
+        said.hint = String.from(hint);
+        said.read_only = how.read_only;
+        said.disabled = off;
+        said.from = if how.password { from } else { self.edits[id].anchor };
+        said.to = if how.password { to } else { self.edits[id].cursor };
+        self.say(box, said);
+        if how.icon != icons.Icon.None {
+            self.icon(how.icon, 16, widgets.Tone.Quiet);
+        }
+        // ---- the letters
+        place = self.caret_rect(shown, &lines, caret, size, face, if wrap { room } else { 0.0 }, high);
+        blink = d.focus && (self.now - self.state(id).whole) % 1060 < 530;
+        if d.focus && !off {
+            self.wake_in(530 - (self.now - self.state(id).whole) % 530);
+            self.text_wanted = self.text_wanted || !how.read_only;
+        }
+        scrolls = how.many && how.height >= 0.0;
+        if scrolls {
+            self.open(base.Node { id: fonts.hash_int(id, 2), dir: base.Dir.Column, grow: 1.0, fill: true, scroll_y: true, scroll_x: !how.wrap, clip: true });
+        }
+        view = if scrolls { self.rect_of(fonts.hash_int(id, 2)) } else { r };
+        mut left = 0.0;
+        if !how.many {
+            // one line moves sideways so that the cursor is seen
+            wide = if len(lines) > 0 { self.lay(shown, size, 400, face, 0.0, true).w } else { 0.0 };
+            s = self.state(inner);
+            if d.focus {
+                s.scroll_x = min(s.scroll_x, max(0.0, place.x - 2.0));
+                s.scroll_x = max(s.scroll_x, place.x - room + 3.0);
+            } else {
+                s.scroll_x = 0.0;
+            }
+            s.scroll_x = s.scroll_x.clamp(0.0, max(0.0, wide - room + 3.0));
+            left = s.scroll_x;
+        }
+        mut widest = 0.0;
+        if how.many && !how.wrap {
+            for l in &lines {
+                widest = max(widest, float(l.to - l.from) * size * 0.63);
+            }
+        }
+        k = self.add(base.Node { id: inner, grow: if scrolls { 0.0 } else { 1.0 }, fill: true, fix_h: if how.many { whole } else { high }, clip: !how.many, min_w: widest });
+        if frame && self.focus == id && self.state(id).want_x > 0.0 && scrolls && view.h > 0.0 {
+            // the cursor moved, so it has to be seen
+            self.state(id).want_x = 0.0;
+            s = self.state(fonts.hash_int(id, 2));
+            if place.y < s.want_y {
+                s.want_y = place.y;
+            } else if place.y + place.h > s.want_y + view.h {
+                s.want_y = place.y + place.h - view.h;
+            }
+            if !how.wrap {
+                if place.x < s.want_x + 4.0 {
+                    s.want_x = max(0.0, place.x - 30.0);
+                } else if place.x > s.want_x + view.w - 8.0 {
+                    s.want_x = place.x - view.w + 40.0;
+                }
+            }
+        }
+        if len(shown) == 0 && len(hint) > 0 {
+            h = self.lay(hint, size, 400, face, if how.many { room } else { 0.0 });
+            self.draw_on(k, base.Shape.Text(h, base.px(0.0), base.px(0.0), t.quiet.fade(if off { 0.5 } else { 0.85 })));
+        }
+        // only the lines that are seen are laid out
+        top = if scrolls { view.y - r.y - 40.0 } else { -100000.0 };
+        bottom = if scrolls && view.h > 0.0 { view.y - r.y + view.h + 40.0 } else { 100000.0 };
+        ink = t.text.fade(if off { 0.5 } else { 1.0 });
+        for l in &lines {
+            if l.y + l.h < top || l.y > bottom {
+                continue;
+            }
+            line = String.from(shown.slice(l.from, l.to));
+            laid = self.lay(line, size, 400, face, if wrap { room } else { 0.0 }, true);
+            if from < to && to > l.from && from <= l.to && (d.focus || how.read_only) {
+                a = max(from, l.from) - l.from;
+                b = min(to, l.to) - l.from;
+                for q in self.marked(&laid, a, b, to > l.to, high) {
+                    self.draw_on(k, base.Shape.Box(base.px(q.x - left), base.px(l.y + q.y), base.px(q.w), base.px(q.h), 2.0, t.selection));
+                }
+            }
+            if l.to > l.from {
+                self.draw_on(k, base.Shape.Text(laid, base.px(0.0 - left), base.px(l.y), ink));
+            }
+            if under_from >= l.from && under_to <= l.to && under_to > under_from {
+                for q in self.marked(&laid, under_from - l.from, under_to - l.from, false, high) {
+                    self.draw_on(k, base.Shape.Box(base.px(q.x - left), base.px(l.y + q.y + q.h - 2.0), base.px(q.w), base.px(1.5), 0.0, t.accent));
+                }
+            }
+        }
+        if blink && !off && self.surfaces[self.here].focused {
+            self.draw_on(k, base.Shape.Box(base.px(place.x - left - 0.5), base.px(place.y + 1.0), base.px(1.7), base.px(place.h - 2.0), 0.0, if how.read_only { t.quiet.fade(0.5) } else { t.accent }));
+        }
+        if d.focus && !self.headless && known {
+            self.tell_area(r.x + place.x - left, r.y + place.y, place.h);
+        }
+        if scrolls {
+            self.end();
+        }
+        if how.password {
+            word = if show { self.words.hide.clone() } else { self.words.show.clone() };
+            self.next_is(key: "eye");
+            if self.icon_button(if show { icons.Icon.EyeOff } else { icons.Icon.Eye }, word, small: true) {
+                self.state(id).open = !show;
+                self.want_focus = id;
+            }
+        }
+        self.end();
+        if !off {
+            self.edit_menu(id, text, &how);
+        }
+        self.last = box;
+        return Wrote { changed: *text != old, entered };
+    }
+
+    func shift_down(&self) -> bool {
+        if self.headless {
+            return false;
+        }
+        ikwid {
+            return u32(sdl.SDL_GetModState()) & sdl.SDL_KMOD_SHIFT != 0;
+        }
+    }
+
+    // where the system puts its list of letters to pick from
+    func tell_area(mut self, x: float, y: float, h: float) {
+        s = &self.surfaces[self.here];
+        k = s.scale / s.density;
+        area = sdl.SDL_Rect { x: i32(int(x * k)), y: i32(int(y * k)), w: 2, h: i32(int(h * k)) };
+        ikwid {
+            sdl.SDL_SetTextInputArea(s.window, ptr_to(area), 0);
+        }
+    }
+
+    func edit_menu(mut self, id: uint, text: &mut String, how: &How) {
+        if !self.context_menu() {
+            return;
+        }
+        some = self.edits[id].has_selection() && !how.password;
+        cut = self.words.cut.clone();
+        copy = self.words.copy.clone();
+        paste = self.words.paste.clone();
+        all = self.words.select_all.clone();
+        undo_ = self.words.undo_.clone();
+        redo = self.words.redo.clone();
+        if !how.read_only {
+            self.next_is(disabled: len(self.edits[id].done) == 0);
+            if self.menu_item(undo_, "ctrl+z", icons.Icon.Undo) {
+                self.edits[id].undo_step(text);
+            }
+            self.next_is(disabled: len(self.edits[id].undone) == 0);
+            if self.menu_item(redo, "ctrl+shift+z", icons.Icon.Redo) {
+                self.edits[id].redo_step(text);
+            }
+            self.separator();
+            self.next_is(disabled: !some);
+            if self.menu_item(cut, "ctrl+x", icons.Icon.Cut) {
+                part = self.edits[id].selected(*text);
+                self.copy(part);
+                self.edits[id].write(text, "");
+            }
+        }
+        self.next_is(disabled: !some);
+        if self.menu_item(copy, "ctrl+c", icons.Icon.Copy) {
+            part = self.edits[id].selected(*text);
+            self.copy(part);
+        }
+        if !how.read_only {
+            if self.menu_item(paste, "ctrl+v", icons.Icon.Paste) {
+                part = self.pasted(how.many);
+                self.edits[id].write(text, part);
+            }
+        }
+        self.separator();
+        if self.menu_item(all, "ctrl+a") {
+            n = len(*text);
+            self.edits[id].select(0, n);
+        }
+        self.end();
+    }
+
+    // ---- the clipboard
+
+    func copy(mut self, text: str) {
+        if self.headless {
+            self.clip = String.from(text);
+            return;
+        }
+        ikwid {
+            sdl.SDL_SetClipboardText(text);
+        }
+    }
+
+    func clipboard(&self) -> String {
+        if self.headless {
+            return self.clip.clone();
+        }
+        ikwid {
+            p = sdl.SDL_GetClipboardText();
+            out = from_c(p);
+            sdl.SDL_free(p);
+            return out;
+        }
+    }
+
+    func pasted(&self, many: bool) -> String {
+        text = self.clipboard().replace("\r\n", "\n").replace("\r", "\n");
+        return if many { text } else { text.trim_end().replace("\n", " ") };
+    }
+
+    // ---- keys
+
+    func write_keys(mut self, id: uint, inner: uint, text: &mut String, how: &How, room: float, high: float, show: bool) -> bool {
+        mut entered = false;
+        mut rest: Vec[base.Typed] = Vec.new();
+        for typed in self.typed.clone() {
+            match typed {
+                base.Typed.Text(s) => {
+                    if !how.read_only {
+                        self.edits[id].write(text, s, true);
+                    }
+                }
+                base.Typed.Key(k) => {
+                    if self.write_key(id, text, k, how, room, high, show) {
+                        continue;
+                    }
+                    if !how.many && !k.ctrl && !k.alt && (k.code == sdl.SDLK_RETURN || k.code == sdl.SDLK_KP_ENTER) {
+                        entered = true;
+                        continue;
+                    }
+                    rest.push(base.Typed.Key(k));
+                }
+            }
+        }
+        self.typed = rest;
+        return entered;
+    }
+
+    // false when the key means nothing here
+    func write_key(mut self, id: uint, text: &mut String, k: base.Key, how: &How, room: float, high: float, show: bool) -> bool {
+        word = if self.mac { k.alt } else { k.ctrl };
+        far = self.mac && k.ctrl;
+        at = self.edits[id].cursor;
+        some = self.edits[id].has_selection();
+        secret = how.password && !show;
+        c = k.code;
+        if c == sdl.SDLK_LEFT || c == sdl.SDLK_RIGHT {
+            left = c == sdl.SDLK_LEFT;
+            to = if far {
+                let (a, b) = edit.line_around(*text, at);
+                if left { a } else { b }
+            } else if word && secret {
+                if left { 0 } else { len(*text) }
+            } else if word {
+                if left { edit.word_before(*text, at) } else { edit.word_after(*text, at) }
+            } else if some && !k.shift {
+                if left { self.edits[id].from() } else { self.edits[id].to() }
+            } else if left {
+                edit.before(*text, at)
+            } else {
+                edit.after(*text, at)
+            };
+            self.edits[id].go(to, k.shift);
+            return true;
+        }
+        if c == sdl.SDLK_HOME || c == sdl.SDLK_END {
+            home = c == sdl.SDLK_HOME;
+            let (a, b) = edit.line_around(*text, at);
+            to = if k.ctrl { if home { 0 } else { len(*text) } } else if home { a } else { b };
+            self.edits[id].go(to, k.shift);
+            return true;
+        }
+        up = c == sdl.SDLK_UP || c == sdl.SDLK_PAGEUP;
+        if how.many && (up || c == sdl.SDLK_DOWN || c == sdl.SDLK_PAGEDOWN) {
+            face = if how.code { fonts.Face.Mono } else { fonts.Face.Text };
+            wrap = if how.wrap { room } else { 0.0 };
+            lines = self.lines_of(*text, self.theme.size, face, wrap, high, true);
+            here = self.caret_rect(*text, &lines, at, self.theme.size, face, wrap, high);
+            goal = if self.edits[id].goal >= 0.0 { self.edits[id].goal } else { here.x };
+            step = if c == sdl.SDLK_UP || c == sdl.SDLK_DOWN { high } else { max(high, self.rect_of(fonts.hash_int(id, 2)).h - high) };
+            y = here.y + high / 2.0 + if up { 0.0 - step } else { step };
+            last = lines[len(lines) - 1];
+            to = if y < 0.0 { 0 } else if y > last.y + last.h { len(*text) } else { snap(*text, self.byte_near(*text, &lines, goal, y, self.theme.size, face, wrap)) };
+            self.edits[id].go(to, k.shift);
+            self.edits[id].goal = goal;
+            return true;
+        }
+        if c == sdl.SDLK_BACKSPACE || c == sdl.SDLK_DELETE {
+            if how.read_only {
+                return true;
+            }
+            if some {
+                self.edits[id].write(text, "");
+            } else if c == sdl.SDLK_BACKSPACE {
+                a = if word && !secret { edit.word_before(*text, at) } else if word { 0 } else { edit.before(*text, at) };
+                self.edits[id].replace(text, a, at, "");
+            } else {
+                b = if word && !secret { edit.word_after(*text, at) } else { edit.after(*text, at) };
+                self.edits[id].replace(text, at, b, "");
+            }
+            return true;
+        }
+        if how.many && !k.ctrl && (c == sdl.SDLK_RETURN || c == sdl.SDLK_KP_ENTER) {
+            if !how.read_only {
+                mut add = String.from("\n");
+                if how.code {
+                    // the next line starts where this one does
+                    let (a, _) = edit.line_around(*text, self.edits[id].from());
+                    for ch in text.slice(a, self.edits[id].from()).chars() {
+                        if ch != ' ' && ch != '\t' {
+                            break;
+                        }
+                        add.push_char(ch);
+                    }
+                }
+                self.edits[id].write(text, add);
+            }
+            return true;
+        }
+        if how.code && c == sdl.SDLK_TAB && !k.shift && !how.read_only {
+            self.edits[id].write(text, "    ");
+            return true;
+        }
+        if !k.ctrl || k.alt {
+            return false;
+        }
+        if c == sdl.SDLK_A {
+            n = len(*text);
+            self.edits[id].select(0, n);
+        } else if c == sdl.SDLK_C || (c == sdl.SDLK_X && how.read_only) {
+            if some && !how.password {
+                part = self.edits[id].selected(*text);
+                self.copy(part);
+            }
+        } else if c == sdl.SDLK_X {
+            if some && !how.password {
+                part = self.edits[id].selected(*text);
+                self.copy(part);
+                self.edits[id].write(text, "");
+            }
+        } else if c == sdl.SDLK_V {
+            if !how.read_only {
+                part = self.pasted(how.many);
+                self.edits[id].write(text, part);
+            }
+        } else if c == sdl.SDLK_Z && !k.shift {
+            self.edits[id].undo_step(text);
+        } else if c == sdl.SDLK_Y || c == sdl.SDLK_Z {
+            self.edits[id].redo_step(text);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    // ---- lines
+
+    func lines_of(mut self, text: str, size: float, face: fonts.Face, wrap: float, high: float, many: bool) -> Vec[Line] {
+        mut out: Vec[Line] = Vec.new();
+        if !many {
+            out.push(Line { from: 0, to: len(text), y: 0.0, h: high });
+            return out;
+        }
+        mut y = 0.0;
+        mut at = 0;
+        for part in text.split("\n") {
+            n = len(part);
+            // a short line can't break, so it isn't laid out to know that
+            h = if wrap <= 0.0 || float(n) * size * 1.25 < wrap { high } else { max(high, self.lay(part, size, 400, face, wrap, true).h) };
+            out.push(Line { from: at, to: at + n, y, h });
+            y += h;
+            at += n + 1;
+        }
+        return out;
+    }
+
+    func line_with(&self, lines: &Vec[Line], at: int) -> int {
+        mut a = 0;
+        mut b = len(lines) - 1;
+        while a < b {
+            m = (a + b + 1) / 2;
+            if lines[m].from <= at {
+                a = m;
+            } else {
+                b = m - 1;
+            }
+        }
+        return a;
+    }
+
+    func caret_rect(mut self, text: str, lines: &Vec[Line], at: int, size: float, face: fonts.Face, wrap: float, high: float) -> draw.Rect {
+        l = lines[self.line_with(lines, at)];
+        if l.to == l.from {
+            return draw.Rect { x: 0.0, y: l.y, w: 0.0, h: high };
+        }
+        laid = self.lay(text.slice(l.from, l.to), size, 400, face, wrap, true);
+        r = self.fonts.edge(&laid, min(at, l.to) - l.from, l.to - l.from);
+        return draw.Rect { x: r.x, y: l.y + r.y, w: 0.0, h: r.h };
+    }
+
+    func byte_near(mut self, text: str, lines: &Vec[Line], x: float, y: float, size: float, face: fonts.Face, wrap: float) -> int {
+        mut found = lines[len(lines) - 1];
+        for l in lines {
+            if y < l.y + l.h {
+                found = l;
+                break;
+            }
+        }
+        if found.to == found.from {
+            return found.from;
+        }
+        laid = self.lay(text.slice(found.from, found.to), size, 400, face, wrap, true);
+        return found.from + self.fonts.byte_at(&laid, max(0.0, x), max(0.0, y - found.y)).clamp(0, found.to - found.from);
+    }
+
+    // the boxes behind a part of a line, one for each time it breaks
+    func marked(&self, laid: &fonts.Laid, a: int, b: int, more: bool, high: float) -> Vec[draw.Rect] {
+        mut out: Vec[draw.Rect] = self.fonts.boxes(laid, a, b);
+        if more {
+            // the end of the line is selected too
+            if len(out) == 0 {
+                out.push(draw.Rect { x: laid.w, y: max(0.0, laid.h - high), w: 5.0, h: high });
+            } else {
+                out[len(out) - 1].w += 5.0;
+            }
+        }
+        return out;
+    }
+
+    // ---- numbers
+
+    // a number with a field and two buttons. the arrow keys and the wheel change it by step
+    func number(mut self, name: str, value: &mut float, step: float = 1.0, low: float = -1000000000000.0, high: float = 1000000000000.0, digits: int = 2, width: int = 130) -> bool {
+        old = *value;
+        key = if len(self.next.key) > 0 { self.next.key.clone() } else { String.from(name) };
+        extra = self.next.clone();
+        self.next.width = float(width);
+        self.next.tip = String.new();
+        wide = self.id_of(f"{key} row");
+        self.open(base.Node { id: wide, dir: base.Dir.Row, gap: 4.0, align_: base.Align.Center });
+        self.next = extra;
+        self.next.width = -1.0;
+        self.next.key = key;
+        id = fonts.hash(wrapping_mul(wide, 31), self.next.key);
+        focused = self.focus == max(id, 1000000);
+        plain = f"{*value:.{digits}}";
+        slot = fonts.hash_int(wide, 9);
+        if !focused || len(self.state(slot).text) == 0 {
+            self.state(slot).text = plain.clone();
+        }
+        mut text = self.state(slot).text.clone();
+        r = self.write(name, &mut text, "", How { role: access.Role.Number });
+        self.enter = r.entered;
+        i = self.last;
+        me = self.nodes[i].id;
+        k = self.nodes[i].said;
+        self.said[k].numeric = true;
+        self.said[k].low = low;
+        self.said[k].high = high;
+        self.said[k].now = *value;
+        self.said[k].from = -1;
+        if r.changed {
+            self.state(slot).text = text.clone();
+            if let Some(n) = parse_float(text.trim().replace(",", ".")) {
+                *value = n;
+            }
+        }
+        mut by = 0.0;
+        if self.focus == me {
+            by = if self.take_key(sdl.SDLK_UP) { step } else if self.take_key(sdl.SDLK_DOWN) { 0.0 - step } else if self.take_key(sdl.SDLK_PAGEUP) { step * 10.0 } else if self.take_key(sdl.SDLK_PAGEDOWN) { step * -10.0 } else { 0.0 };
+            if self.hover == me && self.wheel != 0.0 {
+                by = if self.wheel < 0.0 { step } else { 0.0 - step };
+            }
+        }
+        self.next_is(key: "less");
+        if self.icon_button(icons.Icon.Minus, f"{name} -", widgets.Kind.Normal, true) {
+            by = 0.0 - step;
+        }
+        self.next_is(key: "more");
+        if self.icon_button(icons.Icon.Plus, f"{name} +", widgets.Kind.Normal, true) {
+            by = step;
+        }
+        if by != 0.0 {
+            *value += by;
+        }
+        self.asked_number(me, value, step);
+        *value = value.clamp(low, high);
+        // what was typed stays as it is until the field is left, unless the number came from elsewhere
+        if by != 0.0 || self.acted == me {
+            self.state(slot).text = f"{*value:.{digits}}";
+        }
+        self.end();
+        self.last = i;
+        if *value != old {
+            self.again = 2;
+        }
+        return *value != old;
+    }
+
+    func whole(mut self, name: str, value: &mut int, step: int = 1, low: int = -1000000000000, high: int = 1000000000000, width: int = 130) -> bool {
+        mut x = float(*value);
+        self.number(name, &mut x, float(step), float(low), float(high), 0, width);
+        n = int(math.round(x));
+        change = n != *value;
+        *value = n;
+        return change;
+    }
+}
+
+func count_before(starts: &Vec[int], at: int) -> int {
+    mut n = 0;
+    for s in starts {
+        if s < at {
+            n += 1;
+        }
+    }
+    return n;
+}
+
+// the start of the letter a byte is in
+func snap(text: str, at: int) -> int {
+    let (a, b) = edit.line_around(text, 0);
+    if a == 0 && b == len(text) {
+        mut last = 0;
+        for s in edit.letters(text) {
+            if s > at {
+                break;
+            }
+            last = s;
+        }
+        return last;
+    }
+    // only the line it is in, from its start on
+    mut from = 0;
+    for part in text.split("\n") {
+        if at <= from + len(part) {
+            return from + snap(part, at - from);
+        }
+        from += len(part) + 1;
+    }
+    return len(text);
+}
+
+// a screen reader counts lines and letters: the line times a million and the letter in it
+func letter_place(text: str, code: int) -> int {
+    mut line = code / 1000000;
+    mut from = 0;
+    for part in text.split("\n") {
+        if line == 0 {
+            starts = edit.letters(part);
+            return from + starts[min(code % 1000000, len(starts) - 1)];
+        }
+        line -= 1;
+        from += len(part) + 1;
+    }
+    return len(text);
+}

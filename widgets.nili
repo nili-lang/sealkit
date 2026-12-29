@@ -1,0 +1,953 @@
+// rows, columns, texts, buttons, and what shows something
+import access;
+import base;
+import draw;
+import fonts;
+import icons;
+import sdl;
+import std.math;
+import theme;
+
+pub enum Kind {
+    Normal,
+    Primary,
+    Danger,
+    Ghost,
+}
+
+pub enum Tone {
+    Normal,
+    Quiet,
+    Accent,
+    Good,
+    Warning,
+    Danger,
+}
+
+pub trait Widgets {}
+
+func f(n: int) -> float {
+    return float(n);
+}
+
+func or_none(n: int) -> float {
+    return if n > 0 { float(n) } else { -1.0 };
+}
+
+impl Widgets for base.Ui {
+    // ---- what the next widget gets
+
+    // a tip when the mouse rests on it, a name for screen readers and tests, a key when its text changes or is there
+    // twice, and its size. 0 leaves a number as it is
+    func next_is(mut self, tip: str = "", name: str = "", key: str = "", disabled: bool = false, width: int = 0, height: int = 0, grow: int = 0) {
+        if len(tip) > 0 {
+            self.next.tip = String.from(tip);
+        }
+        if len(name) > 0 {
+            self.next.name = String.from(name);
+        }
+        if len(key) > 0 {
+            self.next.key = String.from(key);
+        }
+        if disabled {
+            self.next.disabled = true;
+        }
+        if width > 0 {
+            self.next.width = f(width);
+        }
+        if height > 0 {
+            self.next.height = f(height);
+        }
+        if grow > 0 {
+            self.next.grow = f(grow);
+        }
+    }
+
+    // everything until the matching end_disabled() can't be used while `on`
+    func begin_disabled(mut self, on: bool = true) {
+        self.disabled = if self.disabled > 0 || on { self.disabled + 1 } else { 0 };
+    }
+
+    func end_disabled(mut self) {
+        self.disabled = max(0, self.disabled - 1);
+    }
+
+    // ---- boxes for other widgets, each one needs a ui.end()
+
+    func box_node(mut self, name: str, dir: base.Dir, gap: int, pad: int, look: base.Look) -> base.Node {
+        t = &self.theme;
+        mut n = base.Node { dir, gap: f(gap), pad_x: f(pad), pad_y: f(pad) };
+        match look {
+            base.Look.Plain => {}
+            base.Look.Panel => {
+                n.back = t.panel;
+            }
+            base.Look.Card => {
+                n.back = t.panel;
+                n.edge = t.line;
+                n.radius = t.radius;
+            }
+            base.Look.Sunken => {
+                n.back = t.sunken;
+                n.radius = t.radius;
+            }
+            base.Look.Accent => {
+                n.back = draw.mix(t.panel, t.accent, 0.14);
+                n.edge = draw.mix(t.panel, t.accent, 0.45);
+                n.radius = t.radius;
+            }
+        }
+        n.id = self.id_of(name);
+        return n;
+    }
+
+    // side by side. wrap goes to the next line when there is no room
+    func row(mut self, gap: int = 8, pad: int = 0, grow: int = 0, width: int = 0, height: int = 0, align: base.Align = base.Align.Center, justify: base.Align = base.Align.Start, wrap: bool = false, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node("row", base.Dir.Row, gap, pad, look);
+        n.grow = f(grow);
+        n.fill = true;
+        n.fix_w = or_none(width);
+        n.fix_h = or_none(height);
+        n.align_ = align;
+        n.justify = justify;
+        n.wrap = wrap;
+        self.open(n);
+    }
+
+    // one below the other
+    func column(mut self, gap: int = 8, pad: int = 0, grow: int = 0, width: int = 0, height: int = 0, align: base.Align = base.Align.Start, justify: base.Align = base.Align.Start, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node("column", base.Dir.Column, gap, pad, look);
+        n.grow = f(grow);
+        n.fill = true;
+        n.fix_w = or_none(width);
+        n.fix_h = or_none(height);
+        n.align_ = align;
+        n.justify = justify;
+        self.open(n);
+    }
+
+    // on top of each other
+    func layers(mut self, pad: int = 0, grow: int = 0, width: int = 0, height: int = 0, align: base.Align = base.Align.Center, justify: base.Align = base.Align.Center, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node("stack", base.Dir.Stack, 0, pad, look);
+        n.grow = f(grow);
+        n.fill = true;
+        n.fix_w = or_none(width);
+        n.fix_h = or_none(height);
+        n.align_ = align;
+        n.justify = justify;
+        self.open(n);
+    }
+
+    // cells of the same width
+    func grid(mut self, columns: int, gap: int = 8, pad: int = 0, grow: int = 0, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node("grid", base.Dir.Grid, gap, pad, look);
+        n.columns = max(1, columns);
+        n.grow = f(grow);
+        n.fill = true;
+        self.open(n);
+    }
+
+    func card(mut self, gap: int = 10, pad: int = 16, grow: int = 0, width: int = 0) {
+        self.column(gap, pad, grow, width, 0, base.Align.Start, base.Align.Start, base.Look.Card);
+    }
+
+    // a column that scrolls when there is more in it than fits
+    func scroll(mut self, name: str = "scroll", gap: int = 8, pad: int = 0, grow: int = 1, height: int = 0, sideways: bool = false, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node(name, base.Dir.Column, gap, pad, look);
+        n.grow = f(grow);
+        n.fill = true;
+        n.fix_h = or_none(height);
+        n.scroll_y = true;
+        n.scroll_x = sideways;
+        i = self.open(n);
+        self.say(i, access.info(access.Role.Scroll));
+    }
+
+    // scrolls to the end of the scroll it is in, for logs and chats
+    func scroll_to_end(mut self) {
+        for k in len(self.stack)..0 step -1 {
+            n = self.nodes[self.stack[k - 1]];
+            if n.scroll_y {
+                self.state(n.id).want_y = 10000000.0;
+                self.busy();
+                return;
+            }
+        }
+    }
+
+    func space(mut self, size: int = 8) {
+        self.add(base.Node { fix_w: f(size), fix_h: f(size) });
+    }
+
+    // takes the room that is left, so what follows goes to the other side
+    func push(mut self) {
+        self.add(base.Node { grow: 1.0 });
+    }
+
+    func separator(mut self) {
+        c = self.theme.line;
+        if self.nodes[self.top()].dir == base.Dir.Row {
+            self.add(base.Node { fix_w: 1.0, fix_h: self.theme.size * 1.4, back: c });
+        } else {
+            self.add(base.Node { fix_h: 1.0, fill: true, back: c });
+        }
+    }
+
+    // two panes with a bar between them that can be dragged. the first pane comes now, then split_next(), then end()
+    func split(mut self, name: str, size: int = 240, down: bool = false) {
+        mut n = self.box_node(name, if down { base.Dir.Column } else { base.Dir.Row }, 0, 0, base.Look.Plain);
+        n.grow = 1.0;
+        n.fill = true;
+        id = n.id;
+        if self.state(id).number <= 0.0 {
+            self.state(id).number = f(size);
+        }
+        whole = self.rect_of(id);
+        most = max(80.0, (if down { whole.h } else { whole.w }) - 80.0);
+        bar = fonts.hash_int(id, 5);
+        d = self.did(bar);
+        if d.down {
+            self.state(id).number = if down { self.mouse_y - whole.y } else { self.mouse_x - whole.x };
+        }
+        if d.focus {
+            by = if self.take_key(if down { sdl.SDLK_UP } else { sdl.SDLK_LEFT }) { -20.0 } else if self.take_key(if down { sdl.SDLK_DOWN } else { sdl.SDLK_RIGHT }) { 20.0 } else { 0.0 };
+            self.state(id).number = self.state(id).number + by;
+        }
+        if whole.w > 0.0 {
+            self.state(id).number = self.state(id).number.clamp(60.0, most);
+        }
+        now = self.state(id).number;
+        self.open(n);
+        mut first = base.Node { id: fonts.hash_int(id, 1), clip: true, fill: true };
+        if down {
+            first.fix_h = now;
+        } else {
+            first.fix_w = now;
+        }
+        self.open(first);
+    }
+
+    func split_next(mut self) {
+        self.end();
+        i = self.top();
+        id = self.nodes[i].id;
+        down = self.nodes[i].dir == base.Dir.Column;
+        bar = fonts.hash_int(id, 5);
+        d = self.did(bar);
+        if d.hover || d.down {
+            self.cursor = int(if down { sdl.SDL_SYSTEM_CURSOR_NS_RESIZE } else { sdl.SDL_SYSTEM_CURSOR_EW_RESIZE });
+        }
+        k = self.add(base.Node { id: bar, fix_w: if down { -1.0 } else { 7.0 }, fix_h: if down { 7.0 } else { -1.0 }, fill: true, dir: base.Dir.Stack, hit: true, focusable: true, scroll_y: false, grow: 0.0 });
+        // a bar has nothing in it, but is as long as the panes
+        if !down {
+            self.nodes[k].min_h = self.rect_of(id).h;
+        }
+        c = if d.hover || d.down { self.theme.accent } else { self.theme.line };
+        if down {
+            self.draw_on(k, base.Shape.Box(base.px(0.0), base.px(3.0), base.part(1.0), base.px(1.0), 0.0, c));
+        } else {
+            self.draw_on(k, base.Shape.Box(base.px(3.0), base.px(0.0), base.px(1.0), base.part(1.0), 0.0, c));
+        }
+        self.say(k, access.info(access.Role.Splitter, "resize"));
+        self.open(base.Node { id: fonts.hash_int(id, 2), grow: 1.0, clip: true, fill: true });
+    }
+
+    // ends the second pane and the split
+    func split_end(mut self) {
+        self.end();
+        self.end();
+    }
+
+    // a title that opens and closes what is below it: if ui.section("More") { ...; ui.end(); }
+    func section(mut self, title: str, open: bool = false) -> bool {
+        id = self.id_of(title);
+        if self.state(id).whole == 0 {
+            self.state(id).whole = if open { 2 } else { 1 };
+        }
+        d = self.did(id);
+        mut now = self.state(id).whole == 2;
+        if d.clicked || (d.focus && self.take_key(if now { sdl.SDLK_LEFT } else { sdl.SDLK_RIGHT })) {
+            now = !now;
+            self.state(id).whole = if now { 2 } else { 1 };
+        }
+        turn = self.slide(id, if now { 1.0 } else { 0.0 });
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 6.0, pad_x: 4.0, align_: base.Align.Center, fill: true, fix_h: self.theme.control, radius: 6.0, hit: true, focusable: true, press: true, back: self.over_color(&d) });
+        mut said = access.info(access.Role.Button, title);
+        said.expanded = if now { 1 } else { 0 };
+        self.say(i, said);
+        self.arrow(turn);
+        self.words_node(self.words_of(title, 600, self.theme.text), base.Node { grow: 1.0 });
+        self.end();
+        if now {
+            self.open(base.Node { id: fonts.hash_int(id, 1), gap: 8.0, pad_x: 24.0, pad_y: 4.0, fill: true });
+        }
+        return now;
+    }
+
+    // a small arrow that turns from right to down
+    func arrow(mut self, turn: float) {
+        k = self.add(base.Node { fix_w: 16.0, fix_h: 16.0 });
+        a = turn * math.PI / 2.0;
+        mut points: Vec[draw.Point] = Vec.new();
+        for p in Vec.from([draw.at(-2.2, -4.0), draw.at(2.0, 0.0), draw.at(-2.2, 4.0)]) {
+            points.push(draw.at(8.0 + p.x * math.cos(a) - p.y * math.sin(a), 8.0 + p.x * math.sin(a) + p.y * math.cos(a)));
+        }
+        self.draw_on(k, base.Shape.Line(points, 1.6, self.theme.quiet, false));
+    }
+
+    func over_color(&self, d: &base.Did) -> draw.Color {
+        return if d.down { self.theme.text.fade(0.12) } else if d.hover { self.theme.text.fade(0.07) } else { draw.Color {} };
+    }
+
+    // ---- texts
+
+    func words_of(&self, text: str, weight: int, color: draw.Color, size: float = 0.0, wrap: bool = false) -> base.Words {
+        return base.Words {
+            text: String.from(text), size: if size > 0.0 { size } else { self.theme.size }, weight, face: fonts.Face.Text,
+            color: if self.is_disabled() { color.fade(0.5) } else { color }, wrap, side: 0,
+        };
+    }
+
+    func tone(&self, t: Tone) -> draw.Color {
+        return match t {
+            Tone.Normal => self.theme.text,
+            Tone.Quiet => self.theme.quiet,
+            Tone.Accent => self.theme.accent,
+            Tone.Good => self.theme.good,
+            Tone.Warning => self.theme.warning,
+            Tone.Danger => self.theme.danger,
+        };
+    }
+
+    // a text. it breaks into lines unless wrap is false, then it ends in three dots
+    func label(mut self, text: str, size: int = 0, weight: int = 400, tone: Tone = Tone.Normal, wrap: bool = true, grow: int = 0, align: base.Align = base.Align.Start) {
+        mut w = self.words_of(text, weight, self.tone(tone), f(size), wrap);
+        w.side = if align == base.Align.Center { 1 } else if align == base.Align.End { 2 } else { 0 };
+        id = self.id_of(text);
+        i = self.words_node(w, base.Node { id, grow: f(grow), fill: align != base.Align.Start });
+        self.say(i, access.info(access.Role.Text, text));
+    }
+
+    // 1 is the biggest
+    func heading(mut self, text: str, level: int = 1) {
+        size = self.theme.size * (if level == 1 { 1.75 } else if level == 2 { 1.35 } else { 1.12 });
+        id = self.id_of(text);
+        i = self.words_node(self.words_of(text, if level == 1 { 700 } else { 600 }, self.theme.text, size, true), base.Node { id });
+        mut said = access.info(access.Role.Heading, text);
+        said.level = level;
+        self.say(i, said);
+    }
+
+    func code(mut self, text: str) {
+        mut w = self.words_of(text, 400, self.theme.text, self.theme.size - 1.0, true);
+        w.face = fonts.Face.Mono;
+        id = self.id_of(text);
+        i = self.words_node(w, base.Node { id, back: self.theme.sunken, radius: 6.0, pad_x: 10.0, pad_y: 7.0 });
+        self.say(i, access.info(access.Role.Text, text));
+    }
+
+    // opens the address when there is one. true when it was clicked
+    func link(mut self, text: str, address: str = "") -> bool {
+        id = self.id_of(text);
+        d = self.did(id);
+        i = self.words_node(self.words_of(text, 500, self.theme.accent), base.Node { id, hit: true, focusable: true, press: true, radius: 3.0 });
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+            self.draw_on(i, base.Shape.Box(base.px(0.0), base.part(1.0, -2.0), base.part(1.0), base.px(1.0), 0.0, self.theme.accent));
+        }
+        self.say(i, access.info(access.Role.Link, text));
+        if d.clicked && len(address) > 0 {
+            ikwid {
+                sdl.SDL_OpenURL(address);
+            }
+        }
+        return d.clicked;
+    }
+
+    func badge(mut self, text: str, tone: Tone = Tone.Accent) {
+        c = self.tone(tone);
+        id = self.id_of(text);
+        i = self.words_node(self.words_of(text, 600, c, self.theme.size - 3.0), base.Node { id, back: c.fade(0.15), radius: 20.0, pad_x: 9.0, pad_y: 3.0 });
+        self.say(i, access.info(access.Role.Text, text));
+    }
+
+    // a sentence with an icon that stands out: a hint, a warning, what went wrong
+    func note(mut self, text: str, tone: Tone = Tone.Accent) {
+        c = self.tone(tone);
+        id = self.id_of(text);
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 10.0, pad_x: 12.0, pad_y: 10.0, fill: true, radius: self.theme.radius, back: c.fade(0.12), align_: base.Align.Center });
+        mut said = access.info(access.Role.Status, text);
+        said.live = tone == Tone.Danger;
+        self.say(i, said);
+        self.icon(match tone { Tone.Good => icons.Icon.Check, Tone.Warning => icons.Icon.Warning, Tone.Danger => icons.Icon.Error, _ => icons.Icon.Info }, tone: tone);
+        self.words_node(self.words_of(text, 400, self.theme.text, 0.0, true), base.Node { grow: 1.0 });
+        self.end();
+    }
+
+    func icon(mut self, icon: icons.Icon, size: int = 18, tone: Tone = Tone.Normal) {
+        i = self.add(base.Node { fix_w: f(size), fix_h: f(size) });
+        c = self.tone(tone);
+        see = if self.is_disabled() { 0.5 } else { 1.0 };
+        self.draw_on(i, base.Shape.Icon(icon, base.px(0.0), base.px(0.0), f(size), c.fade(see)));
+    }
+
+    // ---- buttons
+
+    // true in the frame it was clicked in, or enter or space was pressed on it
+    func button(mut self, text: str, kind: Kind = Kind.Normal, icon: icons.Icon = icons.Icon.None, width: int = 0, grow: int = 0, small: bool = false) -> bool {
+        id = self.id_of(text);
+        d = self.did(id);
+        t = self.theme;
+        off = self.is_disabled();
+        see = if off { 0.5 } else { 1.0 };
+        warm = self.slide(id, if d.down { 1.0 } else if d.hover { 0.55 } else { 0.0 }, 20.0);
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+        }
+        // darker on light, lighter on dark, so it always reads as pressed
+        push = if t.dark { draw.rgb(0xffffff) } else { draw.rgb(0x000000) };
+        mut back = match kind {
+            Kind.Normal => draw.mix(t.panel, t.text, 0.04 + warm * 0.08),
+            Kind.Primary => draw.mix(t.accent, push, warm * 0.18),
+            Kind.Danger => draw.mix(t.danger, push, warm * 0.18),
+            Kind.Ghost => t.text.fade(warm * 0.12),
+        };
+        ink = match kind {
+            Kind.Primary => t.on_accent,
+            Kind.Danger => if t.dark { draw.rgb(0x2b0508) } else { draw.rgb(0xffffff) },
+            _ => t.text,
+        };
+        back = back.fade(see);
+        high = if small { t.control - 8.0 } else { t.control };
+        name = if len(self.next.name) > 0 { self.next.name.clone() } else { String.from(text) };
+        i = self.open(base.Node {
+            id, dir: base.Dir.Row, gap: 7.0, pad_x: if len(text) == 0 { 0.0 } else if small { 10.0 } else { 15.0 }, align_: base.Align.Center, justify: base.Align.Center, fix_h: high,
+            fix_w: if width > 0 { f(width) } else if len(text) == 0 { high } else { -1.0 }, grow: f(grow), back, edge: if kind == Kind.Normal { t.line.fade(see) } else { draw.Color {} }, radius: t.radius,
+            hit: true, focusable: true, press: true,
+        });
+        mut said = access.info(access.Role.Button, name);
+        said.disabled = off;
+        self.say(i, said);
+        if icon != icons.Icon.None {
+            size = if small { 15.0 } else { 18.0 };
+            k = self.add(base.Node { fix_w: size, fix_h: size });
+            self.draw_on(k, base.Shape.Icon(icon, base.px(0.0), base.px(0.0), size, ink.fade(see)));
+        }
+        if len(text) > 0 {
+            mut w = self.words_of(text, 500, ink.fade(see), if small { t.size - 1.5 } else { t.size });
+            w.color = ink.fade(see);
+            self.words_node(w, base.Node {});
+        }
+        self.end();
+        return d.clicked;
+    }
+
+    // the name is for the tip and for screen readers, a button without one says nothing to them
+    // one of the places in a program, for a list of them at the side. on is the one that is open
+    func nav(mut self, text: str, on: bool, icon: icons.Icon = icons.Icon.None) -> bool {
+        id = self.id_of(text);
+        d = self.did(id);
+        t = self.theme;
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+        }
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 10.0, pad_x: 10.0, fix_h: t.control, fill: true, align_: base.Align.Center, radius: t.radius, hit: true, focusable: true, press: true, back: if on { draw.mix(t.panel, t.accent, 0.16) } else { self.over_color(&d) } });
+        mut said = access.info(access.Role.Tab, text);
+        said.selected = if on { 1 } else { 0 };
+        self.say(i, said);
+        if icon != icons.Icon.None {
+            self.icon(icon, 18, if on { Tone.Accent } else { Tone.Quiet });
+        }
+        self.words_node(self.words_of(text, if on { 600 } else { 500 }, t.text), base.Node { grow: 1.0 });
+        self.end();
+        return d.clicked && !on;
+    }
+
+    func icon_button(mut self, icon: icons.Icon, name: str, kind: Kind = Kind.Ghost, small: bool = false) -> bool {
+        if len(self.next.tip) == 0 {
+            self.next.tip = String.from(name);
+        }
+        if len(self.next.key) == 0 {
+            self.next.key = String.from(name);
+        }
+        self.next.name = String.from(name);
+        return self.button("", kind, icon, small: small);
+    }
+
+    func mark(mut self, text: str, role: access.Role, on: bool, half: bool = false) -> (uint, base.Did) {
+        id = self.id_of(text);
+        d = self.did(id);
+        t = self.theme;
+        see = if self.is_disabled() { 0.5 } else { 1.0 };
+        lit = self.slide(id, if on || half { 1.0 } else { 0.0 }, 22.0);
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+        }
+        name = if len(self.next.name) > 0 { self.next.name.clone() } else { String.from(text) };
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 9.0, align_: base.Align.Center, min_h: t.control - 6.0, hit: true, focusable: true, press: true, radius: 5.0 });
+        mut said = access.info(role, name);
+        said.checked = if half { 2 } else if on { 1 } else { 0 };
+        self.say(i, said);
+        edge = if d.hover { t.accent } else { draw.mix(t.line, t.quiet, 0.55) };
+        if role == access.Role.Switch {
+            k = self.add(base.Node { fix_w: 38.0, fix_h: 22.0, back: draw.mix(draw.mix(t.line, t.quiet, 0.45), t.accent, lit).fade(see), radius: 11.0 });
+            self.draw_on(k, base.Shape.Box(base.px(3.0 + 16.0 * lit), base.px(3.0), base.px(16.0), base.px(16.0), 8.0, if t.dark { draw.mix(t.text, t.on_accent, lit) } else { draw.rgb(0xffffff) }));
+        } else if role == access.Role.Radio {
+            k = self.add(base.Node { fix_w: 20.0, fix_h: 20.0, back: t.panel, edge: draw.mix(edge, t.accent, lit).fade(see), radius: 10.0 });
+            size = 10.0 * lit;
+            self.draw_on(k, base.Shape.Box(base.px(10.0 - size / 2.0), base.px(10.0 - size / 2.0), base.px(size), base.px(size), size / 2.0, t.accent.fade(see)));
+        } else {
+            k = self.add(base.Node { fix_w: 20.0, fix_h: 20.0, back: draw.mix(t.panel, t.accent, lit).fade(see), edge: draw.mix(edge, t.accent, lit).fade(see), radius: 5.0 });
+            if on || half {
+                self.draw_on(k, base.Shape.Icon(if half { icons.Icon.Minus } else { icons.Icon.Check }, base.px(2.0), base.px(2.0), 16.0, t.on_accent.fade(lit)));
+            }
+        }
+        if len(text) > 0 {
+            self.words_node(self.words_of(text, 400, t.text, 0.0, true), base.Node {});
+        }
+        self.end();
+        return (id, d);
+    }
+
+    // true when it was changed
+    func check(mut self, text: str, on: &mut bool, half: bool = false) -> bool {
+        r = self.mark(text, access.Role.Check, *on, half);
+        if r.1.clicked {
+            *on = !*on;
+            self.again = 2;
+        }
+        return r.1.clicked;
+    }
+
+    func toggle(mut self, text: str, on: &mut bool) -> bool {
+        r = self.mark(text, access.Role.Switch, *on);
+        if r.1.clicked {
+            *on = !*on;
+            self.again = 2;
+        }
+        return r.1.clicked;
+    }
+
+    // picks one of several: a radio for each value, all with the same variable
+    func radio(mut self, text: str, picked: &mut int, value: int) -> bool {
+        r = self.mark(text, access.Role.Radio, *picked == value);
+        change = r.1.clicked && *picked != value;
+        if change {
+            *picked = value;
+            self.again = 2;
+        }
+        return change;
+    }
+
+    // a few choices in one bar
+    func choice(mut self, name: str, picked: &mut int, options: &Vec[str], grow: int = 0) -> bool {
+        id = self.id_of(name);
+        t = self.theme;
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 2.0, pad_x: 3.0, pad_y: 3.0, back: draw.mix(t.sunken, t.text, 0.05), radius: t.radius, grow: f(grow), align_: base.Align.Center });
+        self.say(i, access.info(access.Role.RadioGroup, name));
+        mut change = false;
+        n = len(options);
+        for k, o in options {
+            one = fonts.hash_int(id, k + 1);
+            d = self.did(one);
+            on = *picked == k;
+            if d.clicked && !on {
+                *picked = k;
+                change = true;
+            }
+            if d.focus && n > 0 {
+                to = if self.take_key(sdl.SDLK_RIGHT) { (k + 1) % n } else if self.take_key(sdl.SDLK_LEFT) { (k + n - 1) % n } else { k };
+                if to != k {
+                    *picked = to;
+                    change = true;
+                    self.want_focus = fonts.hash_int(id, to + 1);
+                }
+            }
+            lit = self.slide(one, if on { 1.0 } else { 0.0 }, 20.0);
+            if d.hover {
+                self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+            }
+            // tab goes to the picked one, the arrows to the others
+            j = self.open(base.Node { id: one, dir: base.Dir.Row, justify: base.Align.Center, align_: base.Align.Center, pad_x: 12.0, fix_h: t.control - 8.0, grow: if grow > 0 { 1.0 } else { 0.0 }, hit: true, focusable: on, press: true, radius: t.radius - 2.0, back: if t.dark { t.raised.fade(lit) } else { t.panel.fade(lit) }, edge: t.line.fade(lit) });
+            mut said = access.info(access.Role.Radio, o);
+            said.checked = if on { 1 } else { 0 };
+            said.place = k;
+            said.count = n;
+            self.say(j, said);
+            self.words_node(self.words_of(o, if on { 600 } else { 500 }, if on { t.text } else { t.quiet }, t.size - 1.0), base.Node {});
+            self.end();
+        }
+        self.end();
+        if change {
+            self.again = 2;
+        }
+        return change;
+    }
+
+    // ---- sliders
+
+    func slider(mut self, name: str, value: &mut float, low: float, high: float, step: float = 0.0, width: int = 0) -> bool {
+        id = self.id_of(name);
+        d = self.did(id);
+        t = self.theme;
+        old = *value;
+        by = if step > 0.0 { step } else { (high - low) / 100.0 };
+        r = self.rect_of(id);
+        if d.down && r.w > 20.0 {
+            part = ((self.mouse_x - r.x - 9.0) / (r.w - 18.0)).clamp(0.0, 1.0);
+            *value = low + (high - low) * part;
+        }
+        if d.focus {
+            if self.take_key(sdl.SDLK_RIGHT) || self.take_key(sdl.SDLK_UP) {
+                *value += by;
+            } else if self.take_key(sdl.SDLK_LEFT) || self.take_key(sdl.SDLK_DOWN) {
+                *value -= by;
+            } else if self.take_key(sdl.SDLK_PAGEUP) {
+                *value += by * 10.0;
+            } else if self.take_key(sdl.SDLK_PAGEDOWN) {
+                *value -= by * 10.0;
+            } else if self.take_key(sdl.SDLK_HOME) {
+                *value = low;
+            } else if self.take_key(sdl.SDLK_END) {
+                *value = high;
+            }
+        }
+        self.asked_number(id, value, by);
+        if step > 0.0 && *value != old {
+            *value = low + math.round((*value - low) / step) * step;
+        }
+        *value = value.clamp(low, high);
+        part = if high > low { ((*value - low) / (high - low)).clamp(0.0, 1.0) } else { 0.0 };
+        see = if self.is_disabled() { 0.5 } else { 1.0 };
+        grown = self.slide(id, if d.down { 1.0 } else if d.hover { 0.5 } else { 0.0 });
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+        }
+        said_name = if len(self.next.name) > 0 { self.next.name.clone() } else { String.from(name) };
+        i = self.add(base.Node { id, fix_h: 26.0, fix_w: or_none(width), min_w: 80.0, grow: 1.0, fill: true, hit: true, focusable: true, radius: 6.0 });
+        // the track, what is filled, and the knob
+        self.draw_on(i, base.Shape.Box(base.px(0.0), base.px(10.5), base.part(1.0), base.px(5.0), 2.5, draw.mix(t.line, t.quiet, 0.2).fade(see)));
+        self.draw_on(i, base.Shape.Box(base.px(0.0), base.px(10.5), base.part(part, 9.0 - 18.0 * part), base.px(5.0), 2.5, t.accent.fade(see)));
+        size = 16.0 + 3.0 * grown;
+        self.draw_on(i, base.Shape.Box(base.part(part, 9.0 - 18.0 * part - size / 2.0), base.px(13.0 - size / 2.0), base.px(size), base.px(size), size / 2.0, t.accent));
+        self.draw_on(i, base.Shape.Box(base.part(part, 9.0 - 18.0 * part - size / 2.0 + 3.0), base.px(16.0 - size / 2.0), base.px(size - 6.0), base.px(size - 6.0), size / 2.0 - 3.0, t.panel));
+        mut said = access.info(access.Role.Slider, said_name);
+        said.numeric = true;
+        said.now = *value;
+        said.low = low;
+        said.high = high;
+        self.say(i, said);
+        if *value != old {
+            self.again = 2;
+        }
+        return *value != old;
+    }
+
+    func slider_int(mut self, name: str, value: &mut int, low: int, high: int, step: int = 1, width: int = 0) -> bool {
+        mut x = f(*value);
+        self.slider(name, &mut x, f(low), f(high), f(step), width);
+        n = int(math.round(x));
+        change = n != *value;
+        *value = n;
+        return change;
+    }
+
+    // a screen reader can set a number too
+    func asked_number(mut self, id: uint, value: &mut float, by: float) {
+        if self.acted != id {
+            return;
+        }
+        if self.act_code == 7 {
+            *value += by;
+        } else if self.act_code == 6 {
+            *value -= by;
+        } else if self.act_code == 20 {
+            *value = if let Some(n) = parse_float(self.act_text) { n } else { self.act_number };
+        }
+    }
+
+    // ---- what is going on
+
+    // part goes from 0 to 1, below 0 when nobody knows how long it takes
+    func progress(mut self, name: str, part: float, width: int = 0) {
+        id = self.id_of(name);
+        t = self.theme;
+        i = self.add(base.Node { id, fix_h: 8.0, fix_w: or_none(width), min_w: 60.0, grow: 1.0, fill: true, clip: true, radius: 4.0, back: draw.mix(t.line, t.quiet, 0.12) });
+        mut said = access.info(access.Role.Progress, name);
+        if part < 0.0 {
+            // goes from side to side
+            x = (math.sin(f(self.now % 100000) / 420.0) + 1.0) / 2.0;
+            self.draw_on(i, base.Shape.Box(base.part(x * 0.7), base.px(0.0), base.part(0.3), base.part(1.0), 4.0, t.accent));
+            self.busy();
+        } else {
+            now = self.slide(id, part.clamp(0.0, 1.0), 10.0);
+            if now > 0.0 {
+                self.draw_on(i, base.Shape.Box(base.px(0.0), base.px(0.0), base.part(now), base.part(1.0), 4.0, t.accent));
+            }
+            said.numeric = true;
+            said.read_only = true;
+            said.now = math.round(part * 100.0);
+            said.high = 100.0;
+        }
+        self.say(i, said);
+    }
+
+    func spinner(mut self, name: str = "Loading", size: int = 22) {
+        id = self.id_of(name);
+        i = self.add(base.Node { id, fix_w: f(size), fix_h: f(size) });
+        a = f(self.now % 100000) / 160.0;
+        r = f(size) / 2.0;
+        self.draw_on(i, base.Shape.Arc(r, r, r - 2.0, 0.0, math.TAU, 2.5, self.theme.line));
+        self.draw_on(i, base.Shape.Arc(r, r, r - 2.0, a, a + 1.7, 2.5, self.theme.accent));
+        mut said = access.info(access.Role.Progress, name);
+        said.live = true;
+        self.say(i, said);
+        self.busy();
+    }
+
+    // ---- pictures
+
+    func picture(mut self, file: str) -> Option[base.Picture] {
+        key = f"{self.surfaces[self.here].id} {file}";
+        if let Some(p) = self.pictures.get(key) {
+            return Some(p);
+        }
+        ikwid {
+            mut s = sdl.SDL_LoadSurface(file);
+            if uint(s) == 0 {
+                // SDL reads png and bmp, its image library the others, when it is there
+                s = load_more(file);
+            }
+            if uint(s) == 0 {
+                return None;
+            }
+            return Some(self.keep_picture(key, s));
+        }
+    }
+
+    // a png or bmp file, and jpg, webp and others when SDL3_image is there. 0 keeps the size of the file, or its shape.
+    // about says what is on it, for screen readers. false when it can't be read
+    func image(mut self, file: str, width: int = 0, height: int = 0, about: str = "", radius: int = 0) -> bool {
+        if let Some(p) = self.picture(file) {
+            self.show_picture(&p, file, width, height, about, radius);
+            return true;
+        }
+        self.icon(icons.Icon.Image, 24, Tone.Quiet);
+        return false;
+    }
+
+    // a picture the program makes: 4 bytes for each pixel, red green blue and how solid it is. a new version is a new number
+    func pixels(mut self, name: str, w: int, h: int, bytes: &Vec[u8], version: int = 0, width: int = 0, height: int = 0, about: str = "") {
+        if len(bytes) != w * h * 4 {
+            panic(f"{name} has {len(bytes)} bytes, {w} x {h} pixels need {w * h * 4}");
+        }
+        key = f"{self.surfaces[self.here].id} pixels {name}";
+        slot = fonts.hash(91, key);
+        if !self.pictures.contains(key) || self.state(slot).whole != version {
+            if let Some(old) = self.pictures.get(key) {
+                ikwid {
+                    sdl.SDL_DestroyTexture(old.texture);
+                }
+            }
+            self.state(slot).whole = version;
+            ikwid {
+                s = sdl.SDL_CreateSurfaceFrom(i32(w), i32(h), sdl.SDL_PIXELFORMAT_RGBA32, bytes.as_ptr(), i32(w * 4));
+                self.keep_picture(key.clone(), s);
+            }
+        }
+        self.state(slot).seen = self.frame_count;
+        if let Some(p) = self.pictures.get(key) {
+            self.show_picture(&p, name, width, height, about, 0);
+        }
+    }
+
+    func keep_picture(mut self, key: String, s: *sdl.SDL_Surface) -> base.Picture {
+        ikwid {
+            t = sdl.SDL_CreateTextureFromSurface(self.surfaces[self.here].renderer, s);
+            p = base.Picture { texture: t, w: f(int(s.w.read())), h: f(int(s.h.read())) };
+            sdl.SDL_DestroySurface(s);
+            self.pictures.insert(key, p);
+            return p;
+        }
+    }
+
+    func show_picture(mut self, p: &base.Picture, name: str, width: int, height: int, about: str, radius: int) {
+        w = if width > 0 { f(width) } else if height > 0 { p.w * f(height) / p.h } else { p.w };
+        h = if height > 0 { f(height) } else { p.h * w / p.w };
+        id = self.id_of(name);
+        i = self.add(base.Node { id, fix_w: w, fix_h: h });
+        self.draw_on(i, base.Shape.Image(p.texture, f(radius), draw.rgb(0xffffff)));
+        if len(about) > 0 {
+            self.say(i, access.info(access.Role.Image, about));
+        }
+    }
+
+    // ---- drawing by hand. canvas gives the size it had in the last frame, the draw functions go onto the last one
+
+    func canvas(mut self, name: str, width: int = 0, height: int = 160, grow: int = 0, look: base.Look = base.Look.Plain) -> draw.Rect {
+        mut n = self.box_node(name, base.Dir.Stack, 0, 0, look);
+        id = n.id;
+        n.fix_w = or_none(width);
+        n.fix_h = if grow > 0 { -1.0 } else { f(height) };
+        n.min_h = f(height);
+        n.grow = f(grow);
+        n.fill = true;
+        n.hit = true;
+        n.clip = true;
+        i = self.add(n);
+        self.pen = i;
+        self.say(i, access.info(access.Role.Canvas, name));
+        r = self.rect_of(id);
+        w = if r.w > 0.0 { r.w } else if width > 0 { f(width) } else { 200.0 };
+        return draw.Rect { x: 0.0, y: 0.0, w: w, h: if r.h > 0.0 { r.h } else { f(height) } };
+    }
+
+    func pen_at(&self) -> int {
+        if self.pen < 0 || self.pen >= len(self.nodes) {
+            panic("drawing needs a ui.canvas() before it");
+        }
+        return self.pen;
+    }
+
+    func draw_line(mut self, points: &Vec[draw.Point], width: float = 2.0, color: Option[draw.Color] = None, closed: bool = false) {
+        c = color.unwrap_or(self.theme.accent);
+        i = self.pen_at();
+        self.draw_on(i, base.Shape.Line(points.clone(), width, c, closed));
+    }
+
+    func draw_shape(mut self, points: &Vec[draw.Point], color: Option[draw.Color] = None) {
+        c = color.unwrap_or(self.theme.accent);
+        i = self.pen_at();
+        self.draw_on(i, base.Shape.Fill(points.clone(), c));
+    }
+
+    func draw_rect(mut self, x: float, y: float, w: float, h: float, color: Option[draw.Color] = None, radius: float = 0.0, border: float = 0.0) {
+        c = color.unwrap_or(self.theme.accent);
+        i = self.pen_at();
+        if border > 0.0 {
+            self.draw_on(i, base.Shape.Edge(base.px(x), base.px(y), base.px(w), base.px(h), radius, border, c));
+        } else {
+            self.draw_on(i, base.Shape.Box(base.px(x), base.px(y), base.px(w), base.px(h), radius, c));
+        }
+    }
+
+    func draw_circle(mut self, x: float, y: float, radius: float, color: Option[draw.Color] = None, border: float = 0.0) {
+        self.draw_rect(x - radius, y - radius, radius * 2.0, radius * 2.0, color, radius, border);
+    }
+
+    // angles like on a clock, 0 is to the right
+    func draw_arc(mut self, x: float, y: float, radius: float, from: float, to: float, width: float = 2.0, color: Option[draw.Color] = None) {
+        c = color.unwrap_or(self.theme.accent);
+        i = self.pen_at();
+        self.draw_on(i, base.Shape.Arc(x, y, radius, from, to, width, c));
+    }
+
+    func draw_text(mut self, text: str, x: float, y: float, size: int = 0, weight: int = 400, color: Option[draw.Color] = None, align: base.Align = base.Align.Start) {
+        c = color.unwrap_or(self.theme.text);
+        i = self.pen_at();
+        t = self.lay(text, if size > 0 { f(size) } else { self.theme.size }, weight);
+        dx = if align == base.Align.Center { t.w / 2.0 } else if align == base.Align.End { t.w } else { 0.0 };
+        self.draw_on(i, base.Shape.Text(t, base.px(x - dx), base.px(y), c));
+    }
+
+    func draw_icon(mut self, icon: icons.Icon, x: float, y: float, size: int = 24, color: Option[draw.Color] = None) {
+        c = color.unwrap_or(self.theme.text);
+        i = self.pen_at();
+        self.draw_on(i, base.Shape.Icon(icon, base.px(x), base.px(y), f(size), c));
+    }
+
+    // ---- what happens with the widget or box that came last, a canvas too
+
+    func last_id(&self) -> uint {
+        return if self.last >= 0 { self.nodes[self.last].id } else { 0 };
+    }
+
+    // makes a row, a card or a text react to the mouse, and to the keyboard when it is told
+    func clicked(mut self, keyboard: bool = false) -> bool {
+        id = self.last_id();
+        i = self.last;
+        if id == 0 || self.is_disabled() {
+            return false;
+        }
+        self.nodes[i].hit = true;
+        if keyboard {
+            self.nodes[i].focusable = true;
+            self.nodes[i].press = true;
+        }
+        return self.did(id).clicked;
+    }
+
+    func hovered(mut self) -> bool {
+        id = self.last_id();
+        i = self.last;
+        if id == 0 {
+            return false;
+        }
+        self.nodes[i].hit = true;
+        return self.did(id).hover;
+    }
+
+    func held_down(mut self) -> bool {
+        id = self.last_id();
+        i = self.last;
+        self.nodes[i].hit = true;
+        return self.did(id).down;
+    }
+
+    // where the mouse is on it
+    func mouse(&self) -> draw.Point {
+        r = self.rect_of(self.last_id());
+        return draw.at(self.mouse_x - r.x, self.mouse_y - r.y);
+    }
+
+    // ---- dragging things onto others
+
+    // the last widget can be dragged, and text goes along
+    func draggable(mut self, text: str) {
+        id = self.last_id();
+        i = self.last;
+        self.nodes[i].hit = true;
+        if self.pressed && self.hover == id {
+            self.drag = String.from(text);
+            self.drag_from = id;
+        }
+    }
+
+    // what was dropped on the last widget
+    func dropped(mut self) -> Option[String] {
+        id = self.last_id();
+        i = self.last;
+        r = self.rect_of(id);
+        if !self.dragging || self.drag_from == id || !r.has(self.mouse_x, self.mouse_y) || self.mouse_surface != self.nodes[i].surface {
+            return None;
+        }
+        self.nodes[i].edge = self.theme.accent;
+        return if self.drop_done { Some(self.drag.clone()) } else { None };
+    }
+
+    // files that came from outside and were dropped on the last widget
+    func dropped_files(mut self) -> Vec[String] {
+        r = self.rect_of(self.last_id());
+        if len(self.files) == 0 || !r.has(self.mouse_x, self.mouse_y) {
+            return Vec.new();
+        }
+        out = self.files.clone();
+        self.files.clear();
+        return out;
+    }
+}
+
+struct LoadMore union { raw: uint, call: extern func(*u8) -> *sdl.SDL_Surface }
+
+ikwid func load_more(file: str) -> *sdl.SDL_Surface {
+    for name in Vec.from(["libSDL3_image.so.0", "SDL3_image.dll", "libSDL3_image.dylib"]) {
+        lib = sdl.SDL_LoadObject(name);
+        if uint(lib) != 0 {
+            p = fonts.find_function(lib, "IMG_Load");
+            if p != 0 {
+                return LoadMore { raw: p }.call(file);
+            }
+        }
+    }
+    return ptr_from(0);
+}

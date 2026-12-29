@@ -1,0 +1,521 @@
+// tells screen readers what is in a window, through AccessKit. the library is looked up while running: next to the
+// program first, then where the system keeps libraries. without it everything else works
+import accesskit as ak;
+import draw;
+import sdl;
+
+pub enum Role {
+    None, Window, Group, Text, Heading, Button, Check, Radio, Switch, Slider, Field, Area, Password, Search, Number, Link, Image,
+    List, Item, Table, Row, Cell, ColumnHead, Tree, TreeItem, Tabs, Tab, TabPanel, MenuBar, Menu, MenuItem, MenuCheck, Combo, Option_, Dialog,
+    Tooltip, Progress, Status, Canvas, Scroll, Color, Date, Splitter, Toolbar, Spinner, RadioGroup, Run,
+}
+
+func number(r: Role) -> i32 {
+    return match r {
+        Role.None | Role.Group => ak.ACCESSKIT_ROLE_GROUP,
+        Role.Window => ak.ACCESSKIT_ROLE_WINDOW,
+        Role.Text => ak.ACCESSKIT_ROLE_LABEL,
+        Role.Heading => ak.ACCESSKIT_ROLE_HEADING,
+        Role.Button => ak.ACCESSKIT_ROLE_BUTTON,
+        Role.Check => ak.ACCESSKIT_ROLE_CHECK_BOX,
+        Role.Radio => ak.ACCESSKIT_ROLE_RADIO_BUTTON,
+        Role.Switch => ak.ACCESSKIT_ROLE_SWITCH,
+        Role.Slider => ak.ACCESSKIT_ROLE_SLIDER,
+        Role.Field => ak.ACCESSKIT_ROLE_TEXT_INPUT,
+        Role.Area => ak.ACCESSKIT_ROLE_MULTILINE_TEXT_INPUT,
+        Role.Password => ak.ACCESSKIT_ROLE_PASSWORD_INPUT,
+        Role.Search => ak.ACCESSKIT_ROLE_SEARCH_INPUT,
+        Role.Number => ak.ACCESSKIT_ROLE_NUMBER_INPUT,
+        Role.Link => ak.ACCESSKIT_ROLE_LINK,
+        Role.Image => ak.ACCESSKIT_ROLE_IMAGE,
+        Role.List => ak.ACCESSKIT_ROLE_LIST_BOX,
+        Role.Item => ak.ACCESSKIT_ROLE_LIST_BOX_OPTION,
+        Role.Table => ak.ACCESSKIT_ROLE_TABLE,
+        Role.Row => ak.ACCESSKIT_ROLE_ROW,
+        Role.Cell => ak.ACCESSKIT_ROLE_CELL,
+        Role.ColumnHead => ak.ACCESSKIT_ROLE_COLUMN_HEADER,
+        Role.Tree => ak.ACCESSKIT_ROLE_TREE,
+        Role.TreeItem => ak.ACCESSKIT_ROLE_TREE_ITEM,
+        Role.Tabs => ak.ACCESSKIT_ROLE_TAB_LIST,
+        Role.Tab => ak.ACCESSKIT_ROLE_TAB,
+        Role.TabPanel => ak.ACCESSKIT_ROLE_TAB_PANEL,
+        Role.MenuBar => ak.ACCESSKIT_ROLE_MENU_BAR,
+        Role.Menu => ak.ACCESSKIT_ROLE_MENU,
+        Role.MenuItem => ak.ACCESSKIT_ROLE_MENU_ITEM,
+        Role.MenuCheck => ak.ACCESSKIT_ROLE_MENU_ITEM_CHECK_BOX,
+        Role.Combo => ak.ACCESSKIT_ROLE_COMBO_BOX,
+        Role.Option_ => ak.ACCESSKIT_ROLE_LIST_BOX_OPTION,
+        Role.Dialog => ak.ACCESSKIT_ROLE_DIALOG,
+        Role.Tooltip => ak.ACCESSKIT_ROLE_TOOLTIP,
+        Role.Progress => ak.ACCESSKIT_ROLE_PROGRESS_INDICATOR,
+        Role.Status => ak.ACCESSKIT_ROLE_STATUS,
+        Role.Canvas => ak.ACCESSKIT_ROLE_CANVAS,
+        Role.Scroll => ak.ACCESSKIT_ROLE_SCROLL_VIEW,
+        Role.Color => ak.ACCESSKIT_ROLE_COLOR_WELL,
+        Role.Date => ak.ACCESSKIT_ROLE_DATE_INPUT,
+        Role.Splitter => ak.ACCESSKIT_ROLE_SPLITTER,
+        Role.Toolbar => ak.ACCESSKIT_ROLE_TOOLBAR,
+        Role.Spinner => ak.ACCESSKIT_ROLE_SPIN_BUTTON,
+        Role.RadioGroup => ak.ACCESSKIT_ROLE_RADIO_GROUP,
+        Role.Run => ak.ACCESSKIT_ROLE_TEXT_RUN,
+    };
+}
+
+pub type Request = ak.accesskit_action_request;
+pub CLICK = 0;
+pub FOCUS = 1;
+pub INTO_VIEW = 15;
+
+// what a widget says about itself. below 0 is "nothing to say" for the numbers
+pub struct Info {
+    role: Role = Role.None,
+    label: String,
+    value: String,
+    hint: String,
+    checked: int = -1,
+    expanded: int = -1,
+    selected: int = -1,
+    level: int = 0,
+    place: int = -1,
+    count: int = -1,
+    column: int = -1,
+    numeric: bool = false,
+    now: float = 0.0,
+    low: float = 0.0,
+    high: float = 0.0,
+    disabled: bool = false,
+    read_only: bool = false,
+    live: bool = false,
+    modal: bool = false,
+    popup: bool = false,
+    // the selected bytes of a field, as letters
+    from: int = -1,
+    to: int = -1,
+    many: bool = false,
+    columns: int = -1,
+    // 1 up, 2 down
+    sorted: int = 0,
+    // the row or option the keyboard is at inside of this
+    active: uint = 0,
+}
+
+pub func info(role: Role, label: str = "", value: str = "") -> Info {
+    return Info { role, label: String.from(label), value: String.from(value), hint: String.new() };
+}
+
+// ---- what the callbacks can reach. they run on a thread of their own on linux
+
+pub struct Shared {
+    // 1 while somebody listens
+    active: int = 0,
+    event: u32 = 0,
+    window: u32 = 0,
+    used: int = 0,
+}
+
+ikwid func wake(s: *Shared, code: int, id: uint, more: *u8) {
+    mut e = sdl.SDL_Event { user: sdl.SDL_UserEvent { type_: s.event.read(), windowID: s.window.read(), code: i32(code), data1: ptr_from(id), data2: more } };
+    sdl.SDL_PushEvent(ptr_to(e));
+}
+
+extern func sealkit_activate(data: *u8) -> *ak.accesskit_tree_update {
+    s: *Shared = ptr_from(uint(data));
+    ikwid {
+        s.active.atomic_store(1);
+        // the next frame brings the tree
+        wake(s, -1, 0, ptr_from(0));
+    }
+    return ptr_from(0);
+}
+
+extern func sealkit_deactivate(data: *u8) {
+    s: *Shared = ptr_from(uint(data));
+    ikwid {
+        s.active.atomic_store(0);
+    }
+}
+
+extern func sealkit_act(request: *ak.accesskit_action_request, data: *u8) {
+    s: *Shared = ptr_from(uint(data));
+    ikwid {
+        // the request goes along, whoever takes the event frees it
+        wake(s, int(request.action.read()), request.target_node.read(), ptr_from(uint(request)));
+    }
+}
+
+extern func sealkit_tree(data: *u8) -> *ak.accesskit_tree_update {
+    s: **ak.accesskit_tree_update = ptr_from(uint(data));
+    ikwid {
+        tree = s.read();
+        s.write(ptr_from(0));
+        return tree;
+    }
+}
+
+type Node = *ak.accesskit_node;
+type Tree = *ak.accesskit_tree_update;
+
+struct FNew union { raw: uint, call: extern func(ak.accesskit_role) -> Node }
+
+struct FPlain union { raw: uint, call: extern func(Node) }
+
+struct FText union { raw: uint, call: extern func(Node, *u8, uint) }
+
+struct FNumber union { raw: uint, call: extern func(Node, float) }
+
+struct FCount union { raw: uint, call: extern func(Node, uint) }
+
+struct FFlag union { raw: uint, call: extern func(Node, bool) }
+
+struct FByte union { raw: uint, call: extern func(Node, u8) }
+
+struct FRect union { raw: uint, call: extern func(Node, ak.accesskit_rect) }
+
+struct FBytes union { raw: uint, call: extern func(Node, uint, *u8) }
+
+struct FSelect union { raw: uint, call: extern func(Node, ak.accesskit_text_selection) }
+
+struct FTree union { raw: uint, call: extern func(uint, uint) -> Tree }
+
+struct FPush union { raw: uint, call: extern func(Tree, uint, Node) }
+
+struct FInfo union { raw: uint, call: extern func(uint) -> *ak.accesskit_tree_info }
+
+struct FSetInfo union { raw: uint, call: extern func(Tree, *ak.accesskit_tree_info) }
+
+struct FFree union { raw: uint, call: extern func(*u8) }
+
+struct FUnix union { raw: uint, call: extern func(ak.accesskit_activation_handler_callback, *u8, ak.accesskit_action_handler_callback, *u8, ak.accesskit_deactivation_handler_callback, *u8) -> *u8 }
+
+struct FWindow union { raw: uint, call: extern func(*u8, ak.accesskit_activation_handler_callback, *u8, ak.accesskit_action_handler_callback, *u8) -> *u8 }
+
+struct FUpdate union { raw: uint, call: extern func(*u8, ak.accesskit_tree_update_factory, *u8) -> *u8 }
+
+struct FFocus union { raw: uint, call: extern func(*u8, bool) -> *u8 }
+
+struct FBounds union { raw: uint, call: extern func(*u8, ak.accesskit_rect, ak.accesskit_rect) }
+
+struct FName union { raw: uint, call: extern func(*u8) }
+
+pub struct Access {
+    library: *sdl.SDL_SharedObject,
+    system: String,
+    found: Map[String, uint],
+    // the tree that is being made
+    tree: uint = 0,
+    node: uint = 0,
+}
+
+pub struct Adapter {
+    raw: uint = 0,
+    shared: uint = 0,
+}
+
+pub func load(system: str) -> Access {
+    file = if system == "Windows" { "accesskit.dll" } else if system == "macOS" { "libaccesskit.dylib" } else { "libaccesskit.so" };
+    ikwid {
+        mut lib = sdl.SDL_LoadObject(f"{from_c(sdl.SDL_GetBasePath())}{file}");
+        if uint(lib) == 0 {
+            lib = sdl.SDL_LoadObject(file);
+        }
+        return Access { library: lib, system: String.from(system), found: Map.new() };
+    }
+}
+
+impl Access {
+    func ready(&self) -> bool {
+        return uint(self.library) != 0;
+    }
+
+    func f(mut self, name: str) -> uint {
+        if let Some(p) = self.found.get(name) {
+            return p;
+        }
+        ikwid {
+            p = uint(sdl.SDL_LoadFunction(self.library, f"accesskit_{name}"));
+            if p == 0 {
+                panic(f"this AccessKit has no {name}, sealkit needs version 0.24");
+            }
+            self.found.insert(String.from(name), p);
+            return p;
+        }
+    }
+
+    func listen(mut self, window: *sdl.SDL_Window, event: u32) -> Adapter {
+        if !self.ready() {
+            return Adapter {};
+        }
+        ikwid {
+            s: *Shared = ptr_from(uint(sdl.SDL_calloc(1, 64)));
+            s.event.write(event);
+            s.window.write(sdl.SDL_GetWindowID(window));
+            data: *u8 = ptr_from(uint(s));
+            props = sdl.SDL_GetWindowProperties(window);
+            mut raw: *u8 = ptr_from(0);
+            if self.system == "Windows" {
+                handle = sdl.SDL_GetPointerProperty(props, sdl.SDL_PROP_WINDOW_WIN32_HWND_POINTER, raw);
+                if uint(handle) == 0 {
+                    return Adapter {};
+                }
+                raw = FWindow { raw: self.f("windows_subclassing_adapter_new") }.call(handle, sealkit_activate, data, sealkit_act, data);
+            } else if self.system == "macOS" {
+                handle = sdl.SDL_GetPointerProperty(props, sdl.SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, raw);
+                if uint(handle) == 0 {
+                    return Adapter {};
+                }
+                FName { raw: self.f("macos_add_focus_forwarder_to_window_class") }.call("SDL3Window");
+                raw = FWindow { raw: self.f("macos_subclassing_adapter_for_window") }.call(handle, sealkit_activate, data, sealkit_act, data);
+            } else {
+                raw = FUnix { raw: self.f("unix_adapter_new") }.call(sealkit_activate, data, sealkit_act, data, sealkit_deactivate, data);
+            }
+            return Adapter { raw: uint(raw), shared: uint(s) };
+        }
+    }
+
+    func active(&self, a: &Adapter) -> bool {
+        if a.shared == 0 {
+            return false;
+        }
+        s: *Shared = ptr_from(a.shared);
+        ikwid {
+            return s.active.atomic_load() == 1;
+        }
+    }
+
+    func close(mut self, a: &Adapter) {
+        if a.raw == 0 {
+            return;
+        }
+        name = if self.system == "Windows" { "windows_subclassing_adapter_free" } else if self.system == "macOS" { "macos_subclassing_adapter_free" } else { "unix_adapter_free" };
+        ikwid {
+            FFree { raw: self.f(name) }.call(ptr_from(a.raw));
+            sdl.SDL_free(ptr_from(a.shared));
+        }
+    }
+
+    func raise(mut self, events: *u8) {
+        if uint(events) == 0 || self.system == "Linux" {
+            return;
+        }
+        ikwid {
+            FFree { raw: self.f(if self.system == "Windows" { "windows_queued_events_raise" } else { "macos_queued_events_raise" }) }.call(events);
+        }
+    }
+
+    func window_focus(mut self, a: &Adapter, focused: bool) {
+        if a.raw == 0 || self.system == "Windows" {
+            return;
+        }
+        ikwid {
+            events = FFocus { raw: self.f(if self.system == "macOS" { "macos_subclassing_adapter_update_view_focus_state" } else { "unix_adapter_update_window_focus_state" }) }.call(ptr_from(a.raw), focused);
+            self.raise(events);
+        }
+    }
+
+    func window_moved(mut self, a: &Adapter, window: *sdl.SDL_Window) {
+        if a.raw == 0 || self.system == "Windows" || self.system == "macOS" {
+            return;
+        }
+        mut x: i32 = 0;
+        mut y: i32 = 0;
+        mut w: i32 = 0;
+        mut h: i32 = 0;
+        ikwid {
+            sdl.SDL_GetWindowPosition(window, ptr_to(x), ptr_to(y));
+            sdl.SDL_GetWindowSize(window, ptr_to(w), ptr_to(h));
+            r = ak.accesskit_rect { x0: float(int(x)), y0: float(int(y)), x1: float(int(x) + int(w)), y1: float(int(y) + int(h)) };
+            FBounds { raw: self.f("unix_adapter_set_root_window_bounds") }.call(ptr_from(a.raw), r, r);
+        }
+    }
+
+    // ---- a tree: start, then for each node open, say and shut, and send at the end
+
+    func start(mut self, root: uint, focus: uint, name: str) {
+        ikwid {
+            tree = FTree { raw: self.f("tree_update_with_capacity_and_focus") }.call(64, focus);
+            info = FInfo { raw: self.f("tree_info_new") }.call(root);
+            FSetInfo { raw: self.f("tree_update_set_tree_info") }.call(tree, info);
+            self.tree = uint(tree);
+        }
+    }
+
+    func text(mut self, what: str, value: str) {
+        ikwid {
+            FText { raw: self.f(f"node_set_{what}_with_length") }.call(ptr_from(self.node), value, uint(len(value)));
+        }
+    }
+
+    func number(mut self, what: str, value: float) {
+        ikwid {
+            FNumber { raw: self.f(f"node_set_{what}") }.call(ptr_from(self.node), value);
+        }
+    }
+
+    func count(mut self, what: str, value: int) {
+        ikwid {
+            FCount { raw: self.f(f"node_set_{what}") }.call(ptr_from(self.node), uint(value));
+        }
+    }
+
+    func flag(mut self, what: str, value: bool) {
+        ikwid {
+            FFlag { raw: self.f(f"node_set_{what}") }.call(ptr_from(self.node), value);
+        }
+    }
+
+    func plain(mut self, what: str) {
+        ikwid {
+            FPlain { raw: self.f(f"node_set_{what}") }.call(ptr_from(self.node));
+        }
+    }
+
+    func small(mut self, what: str, value: i32) {
+        ikwid {
+            FByte { raw: self.f(f"node_{what}") }.call(ptr_from(self.node), u8(value));
+        }
+    }
+
+    // bounds are pixels of the window
+    func open(mut self, i: &Info, bounds: draw.Rect, scale: float) {
+        ikwid {
+            self.node = uint(FNew { raw: self.f("node_new") }.call(u8(number(i.role))));
+            FRect { raw: self.f("node_set_bounds") }.call(ptr_from(self.node), ak.accesskit_rect {
+                x0: bounds.x * scale, y0: bounds.y * scale, x1: (bounds.x + bounds.w) * scale, y1: (bounds.y + bounds.h) * scale,
+            });
+        }
+        if len(i.label) > 0 {
+            // a plain text is read from its value
+            self.text(if i.role == Role.Text { "value" } else { "label" }, i.label);
+        }
+        if len(i.value) > 0 && i.role != Role.Text {
+            self.text("value", i.value);
+        }
+        if len(i.hint) > 0 {
+            self.text("description", i.hint);
+        }
+        if i.checked >= 0 {
+            self.small("set_toggled", if i.checked == 1 { ak.ACCESSKIT_TOGGLED_TRUE } else if i.checked == 0 { ak.ACCESSKIT_TOGGLED_FALSE } else { ak.ACCESSKIT_TOGGLED_MIXED });
+        }
+        if i.expanded >= 0 {
+            self.flag("expanded", i.expanded == 1);
+            self.small("add_action", if i.expanded == 1 { ak.ACCESSKIT_ACTION_COLLAPSE } else { ak.ACCESSKIT_ACTION_EXPAND });
+        }
+        if i.selected >= 0 {
+            self.flag("selected", i.selected == 1);
+        }
+        if i.level > 0 {
+            self.count("level", i.level);
+        }
+        if i.place >= 0 {
+            if i.role == Role.Row {
+                self.count("row_index", i.place);
+            } else {
+                self.count("position_in_set", i.place + 1);
+            }
+        }
+        if i.count >= 0 {
+            self.count(if i.role == Role.Table { "row_count" } else { "size_of_set" }, i.count);
+        }
+        if i.column >= 0 {
+            self.count("column_index", i.column);
+        }
+        if i.numeric {
+            self.number("numeric_value", i.now);
+            self.number("min_numeric_value", i.low);
+            self.number("max_numeric_value", i.high);
+            if !i.read_only {
+                self.small("add_action", ak.ACCESSKIT_ACTION_SET_VALUE);
+                self.small("add_action", ak.ACCESSKIT_ACTION_INCREMENT);
+                self.small("add_action", ak.ACCESSKIT_ACTION_DECREMENT);
+            }
+        }
+        if i.disabled {
+            self.plain("disabled");
+        }
+        if i.read_only {
+            self.plain("read_only");
+        }
+        if i.many {
+            self.plain("multiselectable");
+        }
+        if i.columns >= 0 {
+            self.count("column_count", i.columns);
+        }
+        if i.sorted > 0 {
+            self.small("set_sort_direction", if i.sorted == 2 { ak.ACCESSKIT_SORT_DIRECTION_DESCENDING } else { ak.ACCESSKIT_SORT_DIRECTION_ASCENDING });
+        }
+        if i.modal {
+            self.plain("modal");
+        }
+        if i.popup {
+            self.small("set_has_popup", ak.ACCESSKIT_HAS_POPUP_MENU);
+        }
+        if i.live {
+            self.small("set_live", ak.ACCESSKIT_LIVE_POLITE);
+        }
+    }
+
+    func can(mut self, press: bool, focus: bool) {
+        if press {
+            self.small("add_action", ak.ACCESSKIT_ACTION_CLICK);
+        }
+        if focus {
+            self.small("add_action", ak.ACCESSKIT_ACTION_FOCUS);
+        }
+    }
+
+    func writes(mut self) {
+        self.small("add_action", ak.ACCESSKIT_ACTION_SET_VALUE);
+        self.small("add_action", ak.ACCESSKIT_ACTION_REPLACE_SELECTED_TEXT);
+        self.small("add_action", ak.ACCESSKIT_ACTION_SET_TEXT_SELECTION);
+    }
+
+    func child(mut self, id: uint) {
+        ikwid {
+            FCount { raw: self.f("node_push_child") }.call(ptr_from(self.node), id);
+        }
+    }
+
+    // how many bytes each letter of a run has
+    func letters(mut self, lengths: &Vec[u8]) {
+        ikwid {
+            FBytes { raw: self.f("node_set_character_lengths") }.call(ptr_from(self.node), uint(len(lengths)), lengths.as_ptr());
+        }
+    }
+
+    func selection(mut self, from_node: uint, from: int, to_node: uint, to: int) {
+        ikwid {
+            FSelect { raw: self.f("node_set_text_selection") }.call(ptr_from(self.node), ak.accesskit_text_selection {
+                anchor: ak.accesskit_text_position { node: from_node, character_index: uint(from) },
+                focus: ak.accesskit_text_position { node: to_node, character_index: uint(to) },
+            });
+        }
+    }
+
+    func shut(mut self, id: uint) {
+        ikwid {
+            FPush { raw: self.f("tree_update_push_node") }.call(ptr_from(self.tree), id, ptr_from(self.node));
+        }
+        self.node = 0;
+    }
+
+    func send(mut self, a: &Adapter) {
+        name = if self.system == "Windows" { "windows_subclassing_adapter_update_if_active" } else if self.system == "macOS" { "macos_subclassing_adapter_update_if_active" } else { "unix_adapter_update_if_active" };
+        mut tree: Tree = ptr_from(self.tree);
+        self.tree = 0;
+        ikwid {
+            events = FUpdate { raw: self.f(name) }.call(ptr_from(a.raw), sealkit_tree, ptr_from(uint(ptr_to(tree))));
+            self.raise(events);
+            if uint(ptr_to(tree).read()) != 0 {
+                // nobody listens any more, so nobody took it
+                FFree { raw: self.f("tree_update_free") }.call(ptr_from(uint(tree)));
+            }
+        }
+    }
+
+    func free_request(mut self, request: *u8) {
+        ikwid {
+            FFree { raw: self.f("action_request_free") }.call(request);
+        }
+    }
+}

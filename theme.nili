@@ -1,0 +1,64 @@
+import draw;
+
+pub struct Theme {
+    dark: bool,
+    // behind everything, a panel on it, and what is sunk into a panel
+    ground: draw.Color,
+    panel: draw.Color,
+    sunken: draw.Color,
+    // popups and dialogs
+    raised: draw.Color,
+    line: draw.Color,
+    text: draw.Color,
+    quiet: draw.Color,
+    accent: draw.Color,
+    // text on the accent
+    on_accent: draw.Color,
+    danger: draw.Color,
+    good: draw.Color,
+    warning: draw.Color,
+    selection: draw.Color,
+    radius: float = 8.0,
+    size: float = 15.0,
+    // how high a button and a field are
+    control: float = 34.0,
+    animations: bool = true,
+}
+
+pub func light() -> Theme {
+    return Theme {
+        dark: false,
+        ground: draw.rgb(0xeef4f8),
+        panel: draw.rgb(0xffffff),
+        sunken: draw.rgb(0xe3ecf2),
+        raised: draw.rgb(0xffffff),
+        line: draw.rgb(0xc3d2dd),
+        text: draw.rgb(0x10293b),
+        quiet: draw.rgb(0x4f6b7e),
+        accent: draw.rgb(0x0b6fb0),
+        on_accent: draw.rgb(0xffffff),
+        danger: draw.rgb(0xbe2f3b),
+        good: draw.rgb(0x1b7a52),
+        warning: draw.rgb(0x94600a),
+        selection: draw.rgb(0x0b6fb0, 0.24),
+    };
+}
+
+pub func dark() -> Theme {
+    return Theme {
+        dark: true,
+        ground: draw.rgb(0x0b1a26),
+        panel: draw.rgb(0x122636),
+        sunken: draw.rgb(0x0a1722),
+        raised: draw.rgb(0x193345),
+        line: draw.rgb(0x2c4a5f),
+        text: draw.rgb(0xe6f1f8),
+        quiet: draw.rgb(0x93afc2),
+        accent: draw.rgb(0x5bb8ee),
+        on_accent: draw.rgb(0x06202f),
+        danger: draw.rgb(0xf5838b),
+        good: draw.rgb(0x62cf9d),
+        warning: draw.rgb(0xe9b95c),
+        selection: draw.rgb(0x5bb8ee, 0.32),
+    };
+}

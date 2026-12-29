@@ -1,0 +1,419 @@
+// shapes with soft edges, as triangles for SDL_RenderGeometry. everything here is in points, scale makes pixels of it
+import sdl;
+import std.math;
+
+pub struct Color {
+    r: float = 0.0,
+    g: float = 0.0,
+    b: float = 0.0,
+    a: float = 0.0,
+}
+
+pub func rgb(hex: int, a: float = 1.0) -> Color {
+    return Color {
+        r: float(hex / 65536 % 256) / 255.0,
+        g: float(hex / 256 % 256) / 255.0,
+        b: float(hex % 256) / 255.0,
+        a: a,
+    };
+}
+
+pub func mix(a: Color, b: Color, t: float) -> Color {
+    return Color {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: a.a + (b.a - a.a) * t,
+    };
+}
+
+impl Color {
+    func fade(&self, a: float) -> Color {
+        return Color { r: self.r, g: self.g, b: self.b, a: self.a * a };
+    }
+
+    // how bright it looks, from 0 to 1
+    func light(&self) -> float {
+        return self.r * 0.299 + self.g * 0.587 + self.b * 0.114;
+    }
+
+    func hex(&self) -> int {
+        return byte(self.r) * 65536 + byte(self.g) * 256 + byte(self.b);
+    }
+}
+
+func byte(x: float) -> int {
+    return int(math.round(x.clamp(0.0, 1.0) * 255.0));
+}
+
+pub struct Point {
+    x: float,
+    y: float,
+}
+
+pub func at(x: float, y: float) -> Point {
+    return Point { x, y };
+}
+
+pub struct Rect {
+    x: float = 0.0,
+    y: float = 0.0,
+    w: float = 0.0,
+    h: float = 0.0,
+}
+
+impl Rect {
+    func has(&self, x: float, y: float) -> bool {
+        return x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h;
+    }
+
+    func cut(&self, o: Rect) -> Rect {
+        x = max(self.x, o.x);
+        y = max(self.y, o.y);
+        return Rect {
+            x: x,
+            y: y,
+            w: max(0.0, min(self.x + self.w, o.x + o.w) - x),
+            h: max(0.0, min(self.y + self.h, o.y + o.h) - y),
+        };
+    }
+
+    func grown(&self, d: float) -> Rect {
+        return Rect { x: self.x - d, y: self.y - d, w: max(0.0, self.w + 2.0 * d), h: max(0.0, self.h + 2.0 * d) };
+    }
+}
+
+pub enum Cmd {
+    // texture, first vertex, vertices, first index, indices
+    Mesh(*sdl.SDL_Texture, int, int, int, int),
+    Text(*sdl.TTF_Text, float, float, Color),
+    Clip(Rect),
+}
+
+pub struct Painter {
+    scale: float = 1.0,
+    verts: Vec[sdl.SDL_Vertex],
+    index: Vec[i32],
+    cmds: Vec[Cmd],
+}
+
+pub func painter() -> Painter {
+    return Painter { verts: Vec.new(), index: Vec.new(), cmds: Vec.new() };
+}
+
+func none() -> *sdl.SDL_Texture {
+    return ptr_from(0);
+}
+
+// the points around a rounded rect that is `off` larger on each side
+func around(r: Rect, radius: float, off: float, steps: int) -> Vec[Point] {
+    mut out: Vec[Point] = Vec.new();
+    out.reserve(4 * (steps + 1));
+    k = radius + off;
+    for corner in 0..4 {
+        cx = if corner == 0 || corner == 3 { r.x + radius } else { r.x + r.w - radius };
+        cy = if corner < 2 { r.y + radius } else { r.y + r.h - radius };
+        for i in 0..=steps {
+            a = math.PI + (float(corner) + float(i) / float(steps)) * math.PI / 2.0;
+            out.push(Point { x: cx + math.cos(a) * k, y: cy + math.sin(a) * k });
+        }
+    }
+    return out;
+}
+
+impl Painter {
+    func clear(mut self) {
+        self.verts.clear();
+        self.index.clear();
+        self.cmds.clear();
+    }
+
+    func clip(mut self, r: Rect) {
+        self.cmds.push(Cmd.Clip(r));
+    }
+
+    func text(mut self, t: *sdl.TTF_Text, x: float, y: float, c: Color) {
+        self.cmds.push(Cmd.Text(t, x, y, c));
+    }
+
+    // where the next vertex goes, a new mesh when the last command is something else
+    func start(mut self, texture: *sdl.SDL_Texture) -> int {
+        n = len(self.cmds);
+        if n > 0 {
+            if let Cmd.Mesh(t, first, _, _, _) = self.cmds[n - 1] {
+                if uint(t) == uint(texture) {
+                    return len(self.verts) - first;
+                }
+            }
+        }
+        self.cmds.push(Cmd.Mesh(texture, len(self.verts), 0, len(self.index), 0));
+        return 0;
+    }
+
+    func done(mut self) {
+        n = len(self.cmds) - 1;
+        if let Cmd.Mesh(t, first, _, first_index, _) = self.cmds[n] {
+            self.cmds[n] = Cmd.Mesh(t, first, len(self.verts) - first, first_index, len(self.index) - first_index);
+        }
+    }
+
+    func vertex(mut self, x: float, y: float, c: Color, u: float = 0.0, v: float = 0.0) {
+        self.verts.push(sdl.SDL_Vertex {
+            position: sdl.SDL_FPoint { x: f32(x * self.scale), y: f32(y * self.scale) },
+            color: sdl.SDL_FColor { r: f32(c.r), g: f32(c.g), b: f32(c.b), a: f32(c.a) },
+            tex_coord: sdl.SDL_FPoint { x: f32(u), y: f32(v) },
+        });
+    }
+
+    func triangle(mut self, a: int, b: int, c: int) {
+        self.index.push(i32(a));
+        self.index.push(i32(b));
+        self.index.push(i32(c));
+    }
+
+    // rings of points with a color each, joined one after the other
+    func rings(mut self, rings: &Vec[Vec[Point]], colors: &Vec[Color], middle: bool, closed: bool = true) {
+        base = self.start(none());
+        n = len(rings[0]);
+        for k, ring in rings {
+            for p in ring {
+                self.vertex(p.x, p.y, colors[k]);
+            }
+        }
+        if middle {
+            for i in 1..n - 1 {
+                self.triangle(base, base + i, base + i + 1);
+            }
+        }
+        sides = if closed { n } else { n - 1 };
+        for k in 0..len(rings) - 1 {
+            for i in 0..sides {
+                j = (i + 1) % n;
+                a = base + k * n;
+                self.triangle(a + i, a + j, a + n + i);
+                self.triangle(a + j, a + n + j, a + n + i);
+            }
+        }
+        self.done();
+    }
+
+    func steps(&self, radius: float) -> int {
+        return int(math.sqrt(max(0.0, radius) * self.scale) * 1.6).clamp(2, 24);
+    }
+
+    func rect(mut self, r: Rect, radius: float, c: Color) {
+        if c.a <= 0.0 || r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        k = radius.clamp(0.0, min(r.w, r.h) / 2.0);
+        px = 0.5 / self.scale;
+        if k < 0.5 {
+            // straight edges sit on pixels, so there is nothing to soften
+            base = self.start(none());
+            self.vertex(r.x, r.y, c);
+            self.vertex(r.x + r.w, r.y, c);
+            self.vertex(r.x + r.w, r.y + r.h, c);
+            self.vertex(r.x, r.y + r.h, c);
+            self.triangle(base, base + 1, base + 2);
+            self.triangle(base, base + 2, base + 3);
+            self.done();
+            return;
+        }
+        n = self.steps(k);
+        self.rings(&Vec.from([around(r, k, 0.0 - px, n), around(r, k, px, n)]), &Vec.from([c, c.fade(0.0)]), true);
+    }
+
+    func border(mut self, r: Rect, radius: float, width: float, c: Color) {
+        if c.a <= 0.0 || r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        px = 0.5 / self.scale;
+        k = max(radius, width + px).clamp(0.0, min(r.w, r.h) / 2.0);
+        n = self.steps(k);
+        self.rings(
+            &Vec.from([around(r, k, px, n), around(r, k, 0.0 - px, n), around(r, k, px - width, n), around(r, k, 0.0 - width - px, n)]),
+            &Vec.from([c.fade(0.0), c, c, c.fade(0.0)]),
+            false,
+        );
+    }
+
+    func shadow(mut self, r: Rect, radius: float, blur: float, c: Color) {
+        k = max(radius, blur * 0.6).clamp(0.0, min(r.w, r.h) / 2.0);
+        n = self.steps(k + blur);
+        mut rings: Vec[Vec[Point]] = Vec.new();
+        mut colors: Vec[Color] = Vec.new();
+        for i in 0..=6 {
+            t = float(i) / 6.0;
+            rings.push(around(r, k, blur * (t * 1.4 - 0.4), n));
+            colors.push(c.fade((1.0 - t) * (1.0 - t)));
+        }
+        self.rings(&rings, &colors, true);
+    }
+
+    // a shape that bends one way only, like a circle or an arrow head
+    func fill(mut self, points: &Vec[Point], c: Color) {
+        n = len(points);
+        if n < 3 || c.a <= 0.0 {
+            return;
+        }
+        mut area = 0.0;
+        for i in 0..n {
+            p = points[i];
+            q = points[(i + 1) % n];
+            area += p.x * q.y - q.x * p.y;
+        }
+        px = if area > 0.0 { 0.5 / self.scale } else { -0.5 / self.scale };
+        mut inner: Vec[Point] = Vec.new();
+        mut outer: Vec[Point] = Vec.new();
+        for i in 0..n {
+            m = miter(points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+            inner.push(Point { x: points[i].x - m.x * px, y: points[i].y - m.y * px });
+            outer.push(Point { x: points[i].x + m.x * px, y: points[i].y + m.y * px });
+        }
+        self.rings(&Vec.from([inner, outer]), &Vec.from([c, c.fade(0.0)]), true);
+    }
+
+    func circle(mut self, x: float, y: float, radius: float, c: Color) {
+        self.rect(Rect { x: x - radius, y: y - radius, w: radius * 2.0, h: radius * 2.0 }, radius, c);
+    }
+
+    func line(mut self, points: &Vec[Point], width: float, c: Color, closed: bool = false) {
+        n = len(points);
+        if n < 2 || c.a <= 0.0 {
+            return;
+        }
+        px = 0.5 / self.scale;
+        // thinner than a pixel is a pixel that is seen less
+        half = max(width / 2.0, px);
+        seen = c.fade(min(1.0, width / 2.0 / px));
+        mut rings: Vec[Vec[Point]] = Vec.from([Vec.new(), Vec.new(), Vec.new(), Vec.new()]);
+        for i in 0..n {
+            before = if i > 0 { points[i - 1] } else if closed { points[n - 1] } else { back(points[0], points[1]) };
+            after = if i < n - 1 { points[i + 1] } else if closed { points[0] } else { back(points[n - 1], points[n - 2]) };
+            m = miter(before, points[i], after);
+            for k in 0..4 {
+                off = if k == 0 { half + px } else if k == 1 { half - px } else if k == 2 { px - half } else { 0.0 - half - px };
+                rings[k].push(Point { x: points[i].x + m.x * off, y: points[i].y + m.y * off });
+            }
+        }
+        self.rings(&rings, &Vec.from([seen.fade(0.0), seen, seen, seen.fade(0.0)]), false, closed);
+        if !closed && width > 1.2 {
+            self.circle(points[0].x, points[0].y, half, c);
+            self.circle(points[n - 1].x, points[n - 1].y, half, c);
+        }
+    }
+
+    // from angle a to b, 0 is right and it turns like a clock
+    func arc(mut self, x: float, y: float, radius: float, a: float, b: float, width: float, c: Color) {
+        n = max(2, int(math.sqrt(radius * self.scale) * abs(b - a) * 1.2) + 1);
+        mut points: Vec[Point] = Vec.new();
+        for i in 0..=n {
+            t = a + (b - a) * float(i) / float(n);
+            points.push(Point { x: x + math.cos(t) * radius, y: y + math.sin(t) * radius });
+        }
+        self.line(&points, width, c);
+    }
+
+    // a part of a ring with straight ends, the ends aren't round like those of an arc
+    func ring(mut self, x: float, y: float, inner: float, outer: float, a: float, b: float, c: Color) {
+        n = max(2, int(math.sqrt(outer * self.scale) * abs(b - a) * 1.2) + 1);
+        px = 0.5 / self.scale;
+        mut rings: Vec[Vec[Point]] = Vec.new();
+        for r in [outer + px, outer - px, inner + px, inner - px] {
+            mut points: Vec[Point] = Vec.new();
+            for i in 0..=n {
+                t = a + (b - a) * float(i) / float(n);
+                points.push(Point { x: x + math.cos(t) * r, y: y + math.sin(t) * r });
+            }
+            rings.push(points);
+        }
+        self.rings(&rings, &Vec.from([c.fade(0.0), c, c, c.fade(0.0)]), false, false);
+    }
+
+    func image(mut self, texture: *sdl.SDL_Texture, r: Rect, radius: float, c: Color) {
+        if r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        k = radius.clamp(0.0, min(r.w, r.h) / 2.0);
+        points = around(r, k, 0.0, self.steps(k));
+        base = self.start(texture);
+        for p in &points {
+            self.vertex(p.x, p.y, c, ((p.x - r.x) / r.w).clamp(0.0, 1.0), ((p.y - r.y) / r.h).clamp(0.0, 1.0));
+        }
+        for i in 1..len(points) - 1 {
+            self.triangle(base, base + i, base + i + 1);
+        }
+        self.done();
+    }
+
+    // one color in each corner, from the top left like a clock
+    func blend(mut self, r: Rect, a: Color, b: Color, c: Color, d: Color) {
+        base = self.start(none());
+        self.vertex(r.x, r.y, a);
+        self.vertex(r.x + r.w, r.y, b);
+        self.vertex(r.x + r.w, r.y + r.h, c);
+        self.vertex(r.x, r.y + r.h, d);
+        self.triangle(base, base + 1, base + 2);
+        self.triangle(base, base + 2, base + 3);
+        self.done();
+    }
+
+    func show(&self, r: *sdl.SDL_Renderer) {
+        ikwid {
+            verts = self.verts.as_ptr();
+            index = self.index.as_ptr();
+            for c in &self.cmds {
+                match c {
+                    Cmd.Mesh(texture, first, count, first_index, indices) => {
+                        if indices > 0 {
+                            sdl.SDL_RenderGeometry(r, texture, verts.offset(first), i32(count), index.offset(first_index), i32(indices));
+                        }
+                    }
+                    Cmd.Text(t, x, y, color) => {
+                        sdl.TTF_SetTextColorFloat(t, f32(color.r), f32(color.g), f32(color.b), f32(color.a));
+                        // on whole pixels, letters get soft between them
+                        sdl.TTF_DrawRendererText(t, f32(math.round(x * self.scale)), f32(math.round(y * self.scale)));
+                    }
+                    Cmd.Clip(clip) => {
+                        x = math.floor(clip.x * self.scale);
+                        y = math.floor(clip.y * self.scale);
+                        box_ = sdl.SDL_Rect {
+                            x: i32(x),
+                            y: i32(y),
+                            w: i32(math.ceil((clip.x + clip.w) * self.scale) - x),
+                            h: i32(math.ceil((clip.y + clip.h) * self.scale) - y),
+                        };
+                        sdl.SDL_SetRenderClipRect(r, ptr_to(box_));
+                    }
+                }
+            }
+        }
+    }
+}
+
+func back(p: Point, q: Point) -> Point {
+    return Point { x: 2.0 * p.x - q.x, y: 2.0 * p.y - q.y };
+}
+
+// the way out of a corner, longer when the corner is sharp
+func miter(a: Point, b: Point, c: Point) -> Point {
+    n = normal(a, b);
+    m = normal(b, c);
+    x = n.x + m.x;
+    y = n.y + m.y;
+    k = x * x + y * y;
+    if k < 0.3 {
+        return if k < 0.000001 { n } else { Point { x: x / math.sqrt(k) * 1.6, y: y / math.sqrt(k) * 1.6 } };
+    }
+    return Point { x: 2.0 * x / k, y: 2.0 * y / k };
+}
+
+func normal(a: Point, b: Point) -> Point {
+    x = b.x - a.x;
+    y = b.y - a.y;
+    k = math.sqrt(x * x + y * y);
+    if k < 0.000001 {
+        return Point { x: 0.0, y: 0.0 };
+    }
+    return Point { x: y / k, y: 0.0 - x / k };
+}

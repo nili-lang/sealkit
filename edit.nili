@@ -1,0 +1,302 @@
+// what a text field does with its text. nothing in here knows about windows
+struct Step {
+    at: int,
+    removed: String,
+    added: String,
+    cursor: int,
+    anchor: int,
+    // typed letters next to each other are taken back together
+    typed: bool,
+}
+
+pub struct Edit {
+    cursor: int = 0,
+    anchor: int = 0,
+    done: Vec[Step],
+    undone: Vec[Step],
+    // where up and down want to be, below 0 when it isn't known
+    goal: float = -1.0,
+    joined: bool = false,
+}
+
+pub func new() -> Edit {
+    return Edit { done: Vec.new(), undone: Vec.new() };
+}
+
+func between(text: str, a: int, b: int) -> String {
+    return String.from(text.slice(a, b));
+}
+
+// a letter that belongs to the one before it: marks, skin colors, and what joins emojis
+func sticks(c: char) -> bool {
+    n = int(c);
+    return (n >= 0x300 && n <= 0x36f) || (n >= 0x483 && n <= 0x489) || (n >= 0x591 && n <= 0x5bd) || (n >= 0x610 && n <= 0x61a)
+        || (n >= 0x64b && n <= 0x65f) || (n >= 0x900 && n <= 0x903) || (n >= 0x93a && n <= 0x94f && n != 0x93d) || (n >= 0xe31 && n <= 0xe3a && n != 0xe32 && n != 0xe33)
+        || (n >= 0xe47 && n <= 0xe4e) || (n >= 0x1ab0 && n <= 0x1aff) || (n >= 0x1dc0 && n <= 0x1dff) || (n >= 0x20d0 && n <= 0x20ff)
+        || (n >= 0xfe00 && n <= 0xfe0f) || (n >= 0xfe20 && n <= 0xfe2f) || (n >= 0x1f3fb && n <= 0x1f3ff) || (n >= 0xe0020 && n <= 0xe007f) || n == 0x200d;
+}
+
+func is_flag(c: char) -> bool {
+    return int(c) >= 0x1f1e6 && int(c) <= 0x1f1ff;
+}
+
+func width_of(c: char) -> int {
+    n = int(c);
+    return if n < 0x80 { 1 } else if n < 0x800 { 2 } else if n < 0x10000 { 3 } else { 4 };
+}
+
+func char_at(text: str, bytes: &Vec[u8], at: int) -> char {
+    first = int(bytes[at]);
+    size = if first < 0x80 { 1 } else if first < 0xe0 { 2 } else if first < 0xf0 { 3 } else { 4 };
+    return text.slice(at, at + size).chars()[0];
+}
+
+// slice stops the program inside a letter, so this looks for a place where one starts
+func starts(bytes: &Vec[u8], at: int) -> bool {
+    return at >= len(bytes) || int(bytes[at]) & 0xc0 != 0x80;
+}
+
+// where each letter the way people see them starts, and the end of the text
+pub func letters(text: str) -> Vec[int] {
+    mut out: Vec[int] = Vec.new();
+    mut at = 0;
+    mut before = ' ';
+    mut flags = 0;
+    for c in text.chars() {
+        joined = at > 0 && (sticks(c) || int(before) == 0x200d || (is_flag(c) && flags % 2 == 1) || (before == '\r' && c == '\n'));
+        if !joined {
+            out.push(at);
+        }
+        flags = if is_flag(c) { flags + 1 } else { 0 };
+        before = c;
+        at += width_of(c);
+    }
+    out.push(at);
+    return out;
+}
+
+// only a line is looked at, so this stays fast in a long text
+func line_start(bytes: &Vec[u8], at: int) -> int {
+    mut i = at;
+    while i > 0 && bytes[i - 1] != 10 {
+        i -= 1;
+    }
+    return i;
+}
+
+func line_end(bytes: &Vec[u8], at: int) -> int {
+    mut i = at;
+    while i < len(bytes) && bytes[i] != 10 {
+        i += 1;
+    }
+    return i;
+}
+
+pub func after(text: str, at: int) -> int {
+    if at >= len(text) {
+        return len(text);
+    }
+    bytes = text.bytes();
+    if bytes[at] == 10 {
+        return at + 1;
+    }
+    start = line_start(&bytes, at);
+    for p in letters(text.slice(start, line_end(&bytes, at))) {
+        if start + p > at {
+            return start + p;
+        }
+    }
+    return len(text);
+}
+
+pub func before(text: str, at: int) -> int {
+    if at <= 0 {
+        return 0;
+    }
+    bytes = text.bytes();
+    if bytes[at - 1] == 10 {
+        return at - 1;
+    }
+    start = line_start(&bytes, at);
+    mut last = start;
+    for p in letters(text.slice(start, line_end(&bytes, at))) {
+        if start + p >= at {
+            break;
+        }
+        last = start + p;
+    }
+    return last;
+}
+
+func kind(c: char) -> int {
+    return if c.is_space() { 0 } else if c.is_alnum() || c == '_' || int(c) >= 0x80 { 1 } else { 2 };
+}
+
+pub func word_after(text: str, at: int) -> int {
+    bytes = text.bytes();
+    mut i = at;
+    if i >= len(text) {
+        return len(text);
+    }
+    first = kind(char_at(text, &bytes, i));
+    while first != 0 && i < len(text) && kind(char_at(text, &bytes, i)) == first {
+        i += width_of(char_at(text, &bytes, i));
+    }
+    while i < len(text) && kind(char_at(text, &bytes, i)) == 0 {
+        i += width_of(char_at(text, &bytes, i));
+    }
+    return i;
+}
+
+func char_before(text: str, bytes: &Vec[u8], at: int) -> int {
+    mut i = at - 1;
+    while i > 0 && !starts(bytes, i) {
+        i -= 1;
+    }
+    return i;
+}
+
+pub func word_before(text: str, at: int) -> int {
+    bytes = text.bytes();
+    mut i = at;
+    while i > 0 && kind(char_at(text, &bytes, char_before(text, &bytes, i))) == 0 {
+        i = char_before(text, &bytes, i);
+    }
+    if i == 0 {
+        return 0;
+    }
+    first = kind(char_at(text, &bytes, char_before(text, &bytes, i)));
+    while i > 0 && kind(char_at(text, &bytes, char_before(text, &bytes, i))) == first {
+        i = char_before(text, &bytes, i);
+    }
+    return i;
+}
+
+pub func line_around(text: str, at: int) -> (int, int) {
+    bytes = text.bytes();
+    return (line_start(&bytes, at), line_end(&bytes, at));
+}
+
+impl Edit {
+    func from(&self) -> int {
+        return min(self.cursor, self.anchor);
+    }
+
+    func to(&self) -> int {
+        return max(self.cursor, self.anchor);
+    }
+
+    func has_selection(&self) -> bool {
+        return self.cursor != self.anchor;
+    }
+
+    // the program may have changed the text since the last time
+    func fit(mut self, text: str) {
+        bytes = text.bytes();
+        for at in [self.cursor, self.anchor] {
+            if at > len(bytes) || !starts(&bytes, at) {
+                self.cursor = len(bytes);
+                self.anchor = len(bytes);
+                self.done.clear();
+                self.undone.clear();
+            }
+        }
+    }
+
+    func go(mut self, at: int, select: bool) {
+        self.cursor = at;
+        if !select {
+            self.anchor = at;
+        }
+        self.goal = -1.0;
+        self.joined = false;
+    }
+
+    func select(mut self, a: int, b: int) {
+        self.anchor = a;
+        self.cursor = b;
+        self.goal = -1.0;
+        self.joined = false;
+    }
+
+    func selected(&self, text: str) -> String {
+        return between(text, self.from(), self.to());
+    }
+
+    func replace(mut self, text: &mut String, a: int, b: int, with: str, typed: bool = false) {
+        if a == b && len(with) == 0 {
+            return;
+        }
+        removed = between(text, a, b);
+        self.undone.clear();
+        n = len(self.done);
+        mut merged = false;
+        if typed && self.joined && n > 0 && len(removed) == 0 {
+            last = &mut self.done[n - 1];
+            if last.typed && last.at + len(last.added) == a {
+                last.added.push(with);
+                merged = true;
+            }
+        }
+        if !merged {
+            self.done.push(Step { at: a, removed, added: String.from(with), cursor: self.cursor, anchor: self.anchor, typed });
+        }
+        put(text, a, b, with);
+        self.cursor = a + len(with);
+        self.anchor = self.cursor;
+        self.goal = -1.0;
+        self.joined = typed && with != " ";
+    }
+
+    func write(mut self, text: &mut String, with: str, typed: bool = false) {
+        a = self.from();
+        b = self.to();
+        self.replace(text, a, b, with, typed);
+    }
+
+    func undo_step(mut self, text: &mut String) -> bool {
+        if let Some(s) = self.done.pop() {
+            if !holds(*text, s.at, s.added) {
+                self.done.clear();
+                return false;
+            }
+            put(text, s.at, s.at + len(s.added), s.removed);
+            self.cursor = s.cursor;
+            self.anchor = s.anchor;
+            self.joined = false;
+            self.undone.push(s);
+            return true;
+        }
+        return false;
+    }
+
+    func redo_step(mut self, text: &mut String) -> bool {
+        if let Some(s) = self.undone.pop() {
+            if !holds(*text, s.at, s.removed) {
+                self.undone.clear();
+                return false;
+            }
+            put(text, s.at, s.at + len(s.removed), s.added);
+            self.cursor = s.at + len(s.added);
+            self.anchor = self.cursor;
+            self.joined = false;
+            self.done.push(s);
+            return true;
+        }
+        return false;
+    }
+}
+
+// a program can change the text behind the field, and then an old step doesn't fit anymore
+func holds(text: str, at: int, part: str) -> bool {
+    bytes = text.bytes();
+    end = at + len(part);
+    return end <= len(bytes) && starts(&bytes, at) && starts(&bytes, end) && text.slice(at, end) == part;
+}
+
+func put(text: &mut String, a: int, b: int, with: str) {
+    tail = between(text, b, len(text));
+    text.truncate(a);
+    text.push(with);
+    text.push(tail);
+}

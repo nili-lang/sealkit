@@ -1,0 +1,604 @@
+// many rows: lists, tables and trees. only the rows that are seen are built, so a million of them is fine
+import access;
+import base;
+import draw;
+import fonts;
+import icons;
+import sdl;
+import std.math;
+import widgets;
+
+pub trait Data {}
+
+pub struct Column {
+    title: String,
+    width: int,
+    align: base.Align,
+    // takes what is left
+    grow: bool,
+}
+
+pub func column(title: str, width: int = 120, align: base.Align = base.Align.Start, grow: bool = false) -> Column {
+    return Column { title: String.from(title), width, align, grow };
+}
+
+// what the person did with a table: the rows that are picked, and the column it is sorted by, below 0 is none
+pub struct Table {
+    picked: Vec[int],
+    by: int = -1,
+    down: bool = false,
+}
+
+pub func new_table() -> Table {
+    return Table { picked: Vec.new() };
+}
+
+impl Data for base.Ui {
+    // the numbers of the rows to build:
+    //     for i in ui.list("notes", len(notes), &mut picked) { ui.item(i); ui.label(notes[i]); ui.end(); }
+    //     ui.list_end();
+    func list(mut self, name: str, count: int, picked: &mut int, row: int = 0, height: int = 0, grow: int = 1, look: base.Look = base.Look.Card) -> Vec[int] {
+        mut many: Vec[int] = Vec.new();
+        if *picked >= 0 && *picked < count {
+            many.push(*picked);
+        }
+        out = self.open_rows(name, count, &mut many, row, height, grow, look, false, access.Role.List);
+        *picked = if len(many) > 0 { many[0] } else { -1 };
+        return out;
+    }
+
+    // the same with more than one row picked: ctrl and shift with the mouse, shift with the arrows, ctrl+a
+    func list_many(mut self, name: str, count: int, picked: &mut Vec[int], row: int = 0, height: int = 0, grow: int = 1, look: base.Look = base.Look.Card) -> Vec[int] {
+        return self.open_rows(name, count, picked, row, height, grow, look, true, access.Role.List);
+    }
+
+    func open_rows(mut self, name: str, count: int, picked: &mut Vec[int], row: int, height: int, grow: int, look: base.Look, many: bool, role: access.Role) -> Vec[int] {
+        high = if row > 0 { float(row) } else { self.theme.control };
+        mut n = self.box_node(name, base.Dir.Column, 0, 0, look);
+        id = n.id;
+        if self.next.height > 0.0 {
+            n.fix_h = self.next.height;
+        } else if height > 0 {
+            n.fix_h = float(height);
+        } else {
+            n.grow = float(grow);
+        }
+        n.fill = true;
+        n.scroll_y = true;
+        n.scroll_x = role == access.Role.Table;
+        n.focusable = true;
+        n.hit = true;
+        n.min_h = min(high * 2.0, 80.0);
+        d = self.did(id);
+        r = self.rect_of(id);
+        view = if r.h > 0.0 { r.h } else if height > 0 { float(height) } else { self.surfaces[self.here].h };
+        most = max(0.0, float(count) * high - view);
+
+        // ---- what was picked
+        mut at = self.state(id).whole.clamp(0, max(0, count - 1));
+        if len(*picked) == 1 {
+            at = (*picked)[0];
+        }
+        picked.retain(func(k: &int) -> bool { return *k >= 0 && *k < count; });
+        self.opened_row = -1;
+        old_from = int(self.state(id).number);
+        old_to = old_from + int(view / high) + 6;
+        pressed = self.pressed && self.active != 0;
+        for k in max(0, old_from)..min(count, old_to) {
+            one = fonts.hash_int(id, k + 1);
+            if self.clicked == one && self.clicks == 2 {
+                self.opened_row = k;
+            }
+            if self.active != one && self.clicked != one && self.right != one {
+                continue;
+            }
+            // the list has the keyboard, not the row
+            self.focus = id;
+            if self.right == one && !picked.contains(k) {
+                picked.clear();
+                picked.push(k);
+                at = k;
+            }
+            if !(pressed || (self.clicked == one && !self.released)) || self.is_disabled() {
+                continue;
+            }
+            let (shift, ctrl) = self.mods();
+            if many && shift {
+                from = parse_int(self.state(id).text).unwrap_or(at);
+                picked.clear();
+                for j in min(from, k)..=max(from, k) {
+                    picked.push(j);
+                }
+            } else if many && ctrl {
+                if let Some(j) = picked.index_of(&k) {
+                    picked.remove(j);
+                } else {
+                    picked.push(k);
+                }
+                self.state(id).text = to_string(k);
+            } else {
+                picked.clear();
+                picked.push(k);
+                self.state(id).text = to_string(k);
+            }
+            at = k;
+            self.again = 2;
+        }
+        if d.focus && count > 0 {
+            page = max(1, int(view / high) - 1);
+            for shift in [false, true] {
+                if shift && !many {
+                    break;
+                }
+                to = if self.take_key(sdl.SDLK_DOWN, shift) { if len(*picked) == 0 { at } else { at + 1 } } else if self.take_key(sdl.SDLK_UP, shift) { at - 1 }
+                    else if self.take_key(sdl.SDLK_HOME, shift) { 0 } else if self.take_key(sdl.SDLK_END, shift) { count - 1 }
+                    else if self.take_key(sdl.SDLK_PAGEDOWN, shift) { at + page } else if self.take_key(sdl.SDLK_PAGEUP, shift) { at - page } else { -1000 };
+                if to == -1000 {
+                    continue;
+                }
+                k = to.clamp(0, count - 1);
+                if shift {
+                    from = parse_int(self.state(id).text).unwrap_or(at);
+                    if len(self.state(id).text) == 0 {
+                        self.state(id).text = to_string(at);
+                    }
+                    picked.clear();
+                    for j in min(from, k)..=max(from, k) {
+                        picked.push(j);
+                    }
+                } else {
+                    picked.clear();
+                    picked.push(k);
+                    self.state(id).text = to_string(k);
+                }
+                at = k;
+                s = self.state(id);
+                y = float(k) * high;
+                if y < s.want_y {
+                    s.want_y = y;
+                } else if y + high > s.want_y + view {
+                    s.want_y = y + high - view;
+                }
+                self.again = 2;
+            }
+            if many && self.take_key(sdl.SDLK_A, ctrl: true) {
+                picked.clear();
+                for k in 0..count {
+                    picked.push(k);
+                }
+                self.again = 2;
+            }
+            if len(*picked) > 0 && (self.take_key(sdl.SDLK_RETURN) || self.take_key(sdl.SDLK_KP_ENTER)) {
+                self.opened_row = at;
+                self.again = 2;
+            }
+        }
+        s = self.state(id);
+        s.whole = at;
+        s.want_y = s.want_y.clamp(0.0, most);
+        // a long way is not scrolled through, or all the rows on it would be built
+        s.scroll_y = s.scroll_y.clamp(s.want_y - view, s.want_y + view);
+        low = min(s.scroll_y, s.want_y).clamp(0.0, most);
+        end = max(s.scroll_y, s.want_y).clamp(0.0, most) + view;
+        first = max(0, int(low / high) - 2);
+        last = min(count, int(end / high) + 3);
+        s.number = float(first);
+
+        i = self.open(n);
+        mut said = access.info(role, name);
+        said.count = count;
+        said.many = many;
+        if d.focus && at >= first && at < last {
+            said.active = fonts.hash_int(id, at + 1);
+        }
+        self.say(i, said);
+        if first > 0 {
+            self.add(base.Node { fix_h: float(first) * high, fill: true });
+        }
+        self.rows.push(base.Rows { id, count, high, first, last, picked: picked.clone(), widths: Vec.new(), sides: Vec.new() });
+        mut out: Vec[int] = Vec.new();
+        for k in first..last {
+            out.push(k);
+        }
+        return out;
+    }
+
+    // shift and ctrl, cmd on a mac
+    func mods(&self) -> (bool, bool) {
+        if self.headless {
+            return (self.held_shift, self.held_ctrl);
+        }
+        ikwid {
+            m = u32(sdl.SDL_GetModState());
+            return (m & sdl.SDL_KMOD_SHIFT != 0, m & (if self.mac { sdl.SDL_KMOD_GUI } else { sdl.SDL_KMOD_CTRL }) != 0);
+        }
+    }
+
+    // one row, it needs a ui.end()
+    func item(mut self, k: int, gap: int = 8, pad: int = 10) {
+        if len(self.rows) == 0 {
+            panic("ui.item() needs a ui.list() around it");
+        }
+        n = len(self.rows) - 1;
+        id = self.rows[n].id;
+        high = self.rows[n].high;
+        count = self.rows[n].count;
+        on = self.rows[n].picked.contains(k);
+        one = fonts.hash_int(id, k + 1);
+        d = self.did(one);
+        t = &self.theme;
+        back = if on { draw.mix(t.panel, t.accent, if self.focus == id { 0.26 } else { 0.16 }) } else if d.hover { t.text.fade(0.05) } else { draw.Color {} };
+        i = self.open(base.Node { id: one, dir: base.Dir.Row, fix_h: high, fill: true, gap: float(gap), pad_x: float(pad), align_: base.Align.Center, hit: true, clip: true, back });
+        mut said = access.info(access.Role.Item);
+        said.selected = if on { 1 } else { 0 };
+        said.place = k;
+        said.count = count;
+        self.say(i, said);
+    }
+
+    func list_end(mut self) {
+        if len(self.rows) == 0 {
+            panic("there is one ui.list_end() too many");
+        }
+        r = self.rows.pop().unwrap();
+        left = r.count - r.last;
+        if left > 0 {
+            self.add(base.Node { fix_h: float(left) * r.high, fill: true });
+        }
+        self.end();
+    }
+
+    // the row that was opened with enter or two clicks in the list or table that came last, or -1
+    func opened(&self) -> int {
+        return self.opened_row;
+    }
+
+    // moves a list or table to a row, ask with the same name in the same place
+    func show_row(mut self, name: str, row: int, high: int = 0) {
+        id = fonts.hash(wrapping_mul(self.nodes[self.top()].id, 31), name);
+        h = if high > 0 { float(high) } else { self.theme.control };
+        view = self.rect_of(max(id, 1000000)).h;
+        s = self.state(max(id, 1000000));
+        y = float(row) * h;
+        if y < s.want_y || y + h > s.want_y + view {
+            s.want_y = max(0.0, y - view / 2.0);
+        }
+        self.again = 2;
+    }
+
+    // ---- tables
+
+    //     for r in ui.table("files", &columns, len(files), &mut table) {
+    //         ui.table_row(r); ui.cell(files[r].name); ui.cell(files[r].size); ui.end();
+    //     }
+    //     ui.table_end();
+    // a click on a title changes table.by, sorting the rows is up to the program: ask ui.sorted()
+    func table(mut self, name: str, columns: &Vec[Column], count: int, table: &mut Table, row: int = 0, height: int = 0, grow: int = 1, sortable: bool = true) -> Vec[int] {
+        t = self.theme;
+        mut n = self.box_node(f"{name} table", base.Dir.Column, 0, 0, base.Look.Card);
+        id = n.id;
+        n.fill = true;
+        n.clip = true;
+        if height > 0 {
+            n.fix_h = float(height);
+        } else {
+            n.grow = float(grow);
+        }
+        n.min_h = 100.0;
+        self.sort_changed = false;
+        room = self.rect_of(id).w;
+        // ---- how wide the columns are
+        mut widths: Vec[float] = Vec.new();
+        mut sides: Vec[base.Align] = Vec.new();
+        mut sum = 0.0;
+        mut grows = 0;
+        for k in 0..len(columns) {
+            s = self.state(fonts.hash_int(id, 100 + k));
+            if s.number <= 0.0 {
+                s.number = float(columns[k].width);
+            }
+            widths.push(s.number);
+            sides.push(columns[k].align);
+            sum += s.number;
+            if columns[k].grow {
+                grows += 1;
+            }
+        }
+        if room > sum && grows > 0 {
+            for k in 0..len(columns) {
+                if columns[k].grow {
+                    widths[k] += (room - sum) / float(grows);
+                }
+            }
+            sum = room;
+        }
+        self.open(n);
+        body = max(fonts.hash(wrapping_mul(id, 31), name), 1000000);
+        x = self.state(body).scroll_x;
+        // ---- the titles go sideways with the rows
+        head = fonts.hash_int(id, 1);
+        self.state(head).scroll_x = x;
+        self.state(head).want_x = x;
+        self.open(base.Node { id: head, dir: base.Dir.Row, fix_h: t.control, fill: true, scroll_x: true, no_bar: true, clip: true, back: t.sunken, radius: t.radius });
+        h = self.top();
+        self.draw_on(h, base.Shape.Box(base.px(0.0), base.part(0.5), base.part(1.0), base.part(0.5), 0.0, t.sunken));
+        for k in 0..len(columns) {
+            one = fonts.hash_int(id, 200 + k);
+            d = self.did(one);
+            if d.clicked && sortable {
+                if table.by == k {
+                    table.down = !table.down;
+                } else {
+                    table.by = k;
+                    table.down = false;
+                }
+                self.sort_changed = true;
+                self.again = 2;
+            }
+            side = if columns[k].align == base.Align.End { base.Align.End } else if columns[k].align == base.Align.Center { base.Align.Center } else { base.Align.Start };
+            i = self.open(base.Node { id: one, dir: base.Dir.Row, fix_w: widths[k], min_w: widths[k], fix_h: t.control, gap: 4.0, pad_x: 10.0, align_: base.Align.Center, justify: side, hit: true, focusable: sortable, press: sortable, clip: true, back: if sortable { self.over_color(&d) } else { draw.Color {} } });
+            mut said = access.info(access.Role.ColumnHead, columns[k].title);
+            said.sorted = if table.by != k { 0 } else if table.down { 2 } else { 1 };
+            self.say(i, said);
+            self.words_node(self.words_of(columns[k].title, 600, t.quiet, t.size - 1.0), base.Node {});
+            if table.by == k {
+                self.icon(if table.down { icons.Icon.Down } else { icons.Icon.Up }, 13, widgets.Tone.Accent);
+            }
+            // the right edge changes the width
+            grip = fonts.hash_int(id, 300 + k);
+            g = self.did(grip);
+            if g.hover || g.down {
+                self.cursor = int(sdl.SDL_SYSTEM_CURSOR_EW_RESIZE);
+            }
+            if g.down && abs(self.moved_x) > 0.0 {
+                by = self.moved_x;
+                s = self.state(fonts.hash_int(id, 100 + k));
+                s.number = max(36.0, s.number + by);
+                self.again = 2;
+            }
+            self.end();
+            self.nodes[i].grip = grip;
+        }
+        self.end();
+        self.add(base.Node { fix_h: 1.0, fill: true, back: t.line });
+        mut out: Vec[int] = Vec.new();
+        out = self.open_rows(name, count, &mut table.picked, row, 0, 1, base.Look.Plain, true, access.Role.Table);
+        r = len(self.rows) - 1;
+        self.rows[r].widths = widths;
+        self.rows[r].sides = sides;
+        k = self.top();
+        self.nodes[k].min_h = 40.0;
+        self.said[self.nodes[k].said].columns = len(columns);
+        // so there is something to scroll sideways without any rows
+        self.add(base.Node { fix_w: sum, fix_h: 0.0 });
+        return out;
+    }
+
+    func sorted(&self) -> bool {
+        return self.sort_changed;
+    }
+
+    func table_row(mut self, k: int) {
+        self.item(k, 0, 0);
+        n = len(self.rows) - 1;
+        self.rows[n].column = 0;
+        mut sum = 0.0;
+        for w in &self.rows[n].widths {
+            sum += w;
+        }
+        i = self.top();
+        self.nodes[i].min_w = sum;
+        self.said[self.nodes[i].said].role = access.Role.Row;
+        self.draw_on(i, base.Shape.Box(base.px(0.0), base.part(1.0, -1.0), base.part(1.0), base.px(1.0), 0.0, self.theme.line.fade(0.5)));
+    }
+
+    func cell(mut self, text: str, tone: widgets.Tone = widgets.Tone.Normal, weight: int = 400) {
+        side = self.cell_open();
+        k = self.nodes[self.top()].said;
+        self.said[k].label = String.from(text);
+        color = self.tone(tone);
+        mut w = self.words_of(text, weight, color, self.theme.size - 1.0);
+        w.side = if side == base.Align.End { 2 } else if side == base.Align.Center { 1 } else { 0 };
+        self.words_node(w, base.Node { grow: 1.0 });
+        self.end();
+    }
+
+    // a cell with widgets in it, it needs a ui.end()
+    func cell_open(mut self) -> base.Align {
+        n = len(self.rows) - 1;
+        if n < 0 || self.rows[n].column >= len(self.rows[n].widths) {
+            panic("there are more cells than columns");
+        }
+        c = self.rows[n].column;
+        self.rows[n].column = c + 1;
+        w = self.rows[n].widths[c];
+        side = self.rows[n].sides[c];
+        id = self.id_of(f"cell {c}");
+        i = self.open(base.Node { id, dir: base.Dir.Row, fix_w: w, min_w: w, fill: true, gap: 6.0, pad_x: 10.0, align_: base.Align.Center, justify: side, clip: true });
+        mut said = access.info(access.Role.Cell);
+        said.column = c;
+        self.say(i, said);
+        return side;
+    }
+
+    func table_end(mut self) {
+        self.list_end();
+        self.end();
+    }
+
+    // ---- trees
+
+    //     ui.tree("files", &mut picked);
+    //     if ui.branch("src") { ui.leaf("main.nili"); ui.branch_end(); }
+    //     ui.tree_end();
+    // picked is the names on the way with / between them, "src/main.nili"
+    func tree(mut self, name: str, picked: &mut String, height: int = 0, grow: int = 1, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node(name, base.Dir.Column, 0, 4, look);
+        id = n.id;
+        n.fill = true;
+        n.scroll_y = true;
+        n.focusable = true;
+        n.hit = true;
+        n.min_h = 40.0;
+        if height > 0 {
+            n.fix_h = float(height);
+        } else {
+            n.grow = float(grow);
+        }
+        d = self.did(id);
+        rows = if let Some(r) = self.tree_rows.get(id) { r.clone() } else { Vec.new() };
+        self.opened_row = -1;
+        mut at = -1;
+        for k, r in &rows {
+            if r.path == *picked {
+                at = k;
+            }
+        }
+        mut to = -1;
+        for k, r in &rows {
+            arrow = fonts.hash_int(r.id, 1);
+            if self.active == r.id || self.active == arrow || self.right == r.id {
+                self.focus = id;
+            }
+            if (self.active == r.id && self.pressed) || self.right == r.id || (self.clicked == r.id && !self.released) {
+                to = k;
+            }
+            if self.clicked == arrow || (self.clicked == r.id && self.clicks == 2 && r.branch) {
+                self.state(r.id).open = !r.open;
+                self.again = 2;
+            } else if self.clicked == r.id && self.clicks == 2 {
+                self.opened_row = k;
+            }
+        }
+        if d.focus && len(rows) > 0 {
+            if self.take_key(sdl.SDLK_DOWN) {
+                to = min(len(rows) - 1, at + 1);
+            } else if self.take_key(sdl.SDLK_UP) {
+                to = max(0, at - 1);
+            } else if self.take_key(sdl.SDLK_HOME) {
+                to = 0;
+            } else if self.take_key(sdl.SDLK_END) {
+                to = len(rows) - 1;
+            } else if at >= 0 {
+                r = rows[at].clone();
+                if self.take_key(sdl.SDLK_RIGHT) && r.branch {
+                    if r.open {
+                        to = min(len(rows) - 1, at + 1);
+                    } else {
+                        self.state(r.id).open = true;
+                    }
+                } else if self.take_key(sdl.SDLK_LEFT) {
+                    if r.branch && r.open {
+                        self.state(r.id).open = false;
+                    } else {
+                        for k in at..0 step -1 {
+                            if rows[k - 1].level < r.level {
+                                to = k - 1;
+                                break;
+                            }
+                        }
+                    }
+                } else if self.take_key(sdl.SDLK_RETURN) || self.take_key(sdl.SDLK_KP_ENTER) {
+                    if r.branch {
+                        self.state(r.id).open = !r.open;
+                    } else {
+                        self.opened_row = at;
+                    }
+                    self.again = 2;
+                }
+            }
+        }
+        if to >= 0 && to < len(rows) {
+            *picked = rows[to].path.clone();
+            at = to;
+            if !self.pressed {
+                self.reveal = rows[to].id;
+            }
+            self.again = 2;
+        }
+        i = self.open(n);
+        mut said = access.info(access.Role.Tree, name);
+        if d.focus && at >= 0 {
+            said.active = rows[at].id;
+        }
+        self.say(i, said);
+        self.trees.push(base.Tree { id, path: Vec.new(), picked: picked.clone(), rows: Vec.new() });
+    }
+
+    func tree_row(mut self, name: str, icon: icons.Icon, branch: bool, open: bool) -> bool {
+        if len(self.trees) == 0 {
+            panic("a branch or a leaf needs a ui.tree() around it");
+        }
+        k = len(self.trees) - 1;
+        mut path = self.trees[k].path.clone();
+        level = len(path);
+        path.push(String.from(name));
+        whole = path.join("/");
+        tree = self.trees[k].id;
+        id = max(fonts.hash(wrapping_mul(tree, 31), whole), 1000000);
+        fresh = !self.states.contains(id);
+        if fresh {
+            self.state(id).open = open;
+        }
+        now = branch && self.state(id).open;
+        on = self.trees[k].picked == whole;
+        d = self.did(id);
+        t = self.theme;
+        back = if on { draw.mix(t.panel, t.accent, if self.focus == tree { 0.26 } else { 0.16 }) } else if d.hover { t.text.fade(0.05) } else { draw.Color {} };
+        i = self.open(base.Node { id, dir: base.Dir.Row, fix_h: t.control - 5.0, fill: true, gap: 6.0, pad_x: 4.0, align_: base.Align.Center, radius: 6.0, hit: true, back });
+        mut said = access.info(access.Role.TreeItem, name);
+        said.selected = if on { 1 } else { 0 };
+        said.level = level + 1;
+        if branch {
+            said.expanded = if now { 1 } else { 0 };
+        }
+        self.say(i, said);
+        if level > 0 {
+            self.space(level * 16 - 6);
+        }
+        if branch {
+            turn = self.slide(fonts.hash_int(id, 2), if now { 1.0 } else { 0.0 }, 22.0);
+            self.arrow(turn);
+            a = self.last;
+            self.nodes[a].id = fonts.hash_int(id, 1);
+            self.nodes[a].hit = true;
+        } else {
+            self.space(16);
+        }
+        if icon != icons.Icon.None {
+            self.icon(icon, 16, widgets.Tone.Quiet);
+        }
+        self.words_node(self.words_of(name, if on { 600 } else { 400 }, t.text), base.Node { grow: 1.0 });
+        self.end();
+        self.trees[k].rows.push(base.TreeRow { id, path: whole, branch, open: now, level });
+        return now;
+    }
+
+    // true while it is open, and then it needs a ui.branch_end()
+    func branch(mut self, name: str, icon: icons.Icon = icons.Icon.Folder, open: bool = false) -> bool {
+        now = self.tree_row(name, icon, true, open);
+        if now {
+            k = len(self.trees) - 1;
+            self.trees[k].path.push(String.from(name));
+        }
+        return now;
+    }
+
+    func branch_end(mut self) {
+        k = len(self.trees) - 1;
+        self.trees[k].path.pop();
+    }
+
+    func leaf(mut self, name: str, icon: icons.Icon = icons.Icon.File) {
+        self.tree_row(name, icon, false, false);
+    }
+
+    func tree_end(mut self) {
+        if len(self.trees) == 0 {
+            panic("there is one ui.tree_end() too many");
+        }
+        t = self.trees.pop().unwrap();
+        self.tree_rows.insert(t.id, t.rows);
+        self.end();
+    }
+}
