@@ -1,0 +1,154 @@
+// a small program for notes: a list with a search, and what is written stays.   nili run notes.nili
+import sealkit;
+import std.fs;
+import std.json;
+import std.time;
+
+struct Note {
+    id: int,
+    text: String,
+    changed: int,
+    pinned: bool,
+}
+
+struct Notes {
+    all: Vec[Note],
+    find: String,
+    picked: int,
+    ask: bool,
+    fresh: bool,
+    file: String,
+    dirty: bool,
+}
+
+func title(n: &Note) -> String {
+    for line in n.text.split("\n") {
+        if len(line.trim()) > 0 {
+            return String.from(line.trim());
+        }
+    }
+    return String.from("New note");
+}
+
+func load(file: str) -> Notes {
+    mut all: Vec[Note] = Vec.new();
+    if let Ok(text) = read_file(file) {
+        read: Result[Vec[Note], String] = json.decode(text);
+        if let Ok(kept) = read {
+            all = kept;
+        }
+    }
+    if len(all) == 0 {
+        all.push(Note { id: time.now_ms(), text: String.from("Welcome\n\nThis is a note. The list is on the left, and everything you write is kept."), changed: time.now_ms(), pinned: false });
+    }
+    return Notes { all, find: String.new(), picked: 0, ask: false, fresh: false, file: String.from(file), dirty: false };
+}
+
+// into a second file first, so a full disk doesn't cost what was there
+func save(n: &mut Notes) -> Result[bool, String] {
+    n.dirty = false;
+    next = f"{n.file}.new";
+    write_file(next, json.encode(&n.all))?;
+    return fs.rename(next, n.file);
+}
+
+func view(ui: &mut sealkit.Ui, n: &mut Notes) {
+    look = n.find.to_lower();
+    mut shown: Vec[int] = Vec.new();
+    for pinned in [true, false] {
+        for i, note in &n.all {
+            if note.pinned == pinned && (len(look) == 0 || note.text.to_lower().contains(look)) {
+                shown.push(i);
+            }
+        }
+    }
+    ui.split("panes", 260);
+    ui.column(pad: 12, gap: 10, grow: 1, look: sealkit.Look.Panel);
+    ui.row();
+    ui.search("Search", &mut n.find);
+    ui.next_is(tip: "A new note, ctrl+n");
+    if ui.icon_button(sealkit.Icon.Plus, "New note", sealkit.Kind.Primary) || ui.shortcut("ctrl+n") {
+        n.all.insert(0, Note { id: time.now_ms(), text: String.new(), changed: time.now_ms(), pinned: false });
+        n.picked = 0;
+        n.find = String.new();
+        n.fresh = true;
+    }
+    ui.end();
+    mut at = shown.index_of(&n.picked).unwrap_or(-1);
+    for k in ui.list("Notes", len(shown), &mut at, row: 52, look: sealkit.Look.Plain) {
+        if k >= len(shown) {
+            break;
+        }
+        note = &n.all[shown[k]];
+        ui.item(k);
+        ui.column(gap: 1, grow: 1, justify: sealkit.Align.Center);
+        ui.label(title(note), weight: 600, wrap: false);
+        ui.label(time.local(note.changed).format("%d.%m.%Y %H:%M"), size: 12, tone: sealkit.Tone.Quiet, wrap: false);
+        ui.end();
+        if note.pinned {
+            ui.icon(sealkit.Icon.Pin, 14, sealkit.Tone.Accent);
+        }
+        ui.end();
+    }
+    ui.list_end();
+    if at >= 0 && at < len(shown) {
+        n.picked = shown[at];
+    }
+    ui.end();
+    ui.split_next();
+    ui.column(pad: 16, gap: 10, grow: 1);
+    if n.picked >= 0 && n.picked < len(n.all) {
+        i = n.picked;
+        ui.row();
+        name = title(&n.all[i]);
+        ui.heading(name, 2);
+        ui.push();
+        pinned = n.all[i].pinned;
+        ui.next_is(tip: "Keep it at the top");
+        if ui.icon_button(sealkit.Icon.Pin, "Pin", if pinned { sealkit.Kind.Normal } else { sealkit.Kind.Ghost }) {
+            n.all[i].pinned = !pinned;
+            n.dirty = true;
+        }
+        if ui.icon_button(sealkit.Icon.Trash, "Delete") {
+            n.ask = true;
+        }
+        ui.end();
+        ui.next_is(key: f"note {n.all[i].id}", focus: n.fresh);
+        n.fresh = false;
+        if ui.area("Note", &mut n.all[i].text, "Write something", grow: 1) {
+            n.all[i].changed = time.now_ms();
+            n.dirty = true;
+        }
+        ui.label(f"{len(n.all[i].text.words())} words", size: 12, tone: sealkit.Tone.Quiet);
+        if let Some(yes) = ui.confirm("Delete this note?", name, &mut n.ask, "Delete", danger: true) {
+            if yes {
+                n.all.remove(i);
+                n.picked = max(0, i - 1);
+                n.dirty = true;
+                ui.toast("The note is gone");
+            }
+        }
+    } else {
+        ui.push();
+        ui.row(justify: sealkit.Align.Center);
+        ui.icon(sealkit.Icon.Seal, 60, sealkit.Tone.Quiet);
+        ui.end();
+        ui.push();
+    }
+    ui.end();
+    ui.split_end();
+}
+
+func main() {
+    mut ui = sealkit.open("Notes", 860, 560);
+    ui.min_size(520, 320);
+    mut n = load(f"{ui.data_folder("sealkit-notes")}notes.json");
+    while ui.frame() {
+        view(&mut ui, &mut n);
+        if n.dirty {
+            if let Err(why) = save(&mut n) {
+                ui.toast(f"Could not save: {why}", sealkit.Tone.Danger);
+            }
+        }
+    }
+}
