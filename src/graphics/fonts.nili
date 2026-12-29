@@ -481,7 +481,7 @@ impl Fonts {
         pixels = max(1, int(size * self.scale + 0.5));
         width = if wrap > 0.0 { max(1, int(wrap * self.scale + 0.5)) } else { 0 };
         mut key = hash_int(14695981039346656037, int(uint(engine) % 1099511627776));
-        key = hash_int(key, pixels * 100000 + weight * 10 + side * 2 + if face == Face.Mono { 1 } else { 0 });
+        key = hash_int(key, pixels * 1000000 + weight * 100 + side * 10 + (match face { Face.Text => 0, Face.Mono => 1, Face.Slanted => 2 }));
         key = hash_int(key, width * 2 + if spaces { 1 } else { 0 });
         key = hash(key, text);
         if self.kept.contains(key) {
@@ -514,6 +514,14 @@ impl Fonts {
                 self.emojis.insert(key, emojis);
             }
             return Laid { text: made, w: float(int(w)) / self.scale, h: float(int(h)) / self.scale, key: key };
+        }
+    }
+
+    // how far the letters go up from the line they stand on
+    func up(mut self, face: Face, weight: int, size: float) -> float {
+        font = self.font(face, weight, max(1, int(size * self.scale + 0.5)));
+        ikwid {
+            return float(int(sdl.TTF_GetFontAscent(font))) / self.scale;
         }
     }
 

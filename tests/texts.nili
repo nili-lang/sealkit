@@ -87,3 +87,21 @@ func test_a_picture_gets_smaller() {
     b = ui.find("Small").unwrap();
     assert(a.w == 400.0 && abs(a.h / a.w - b.h / b.w) < 0.02 && b.w == 100.0);
 }
+
+func narrow(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(width: s.n);
+    ui.rich(&Vec.from([sealkit.span("one two three "), sealkit.span("link", code: true, link: "a"), sealkit.span(", ", link: "b"), sealkit.span("four", bold: true)]));
+    ui.end();
+}
+
+func test_a_comma_is_never_alone() {
+    mut ui = sealkit.headless(500, 300);
+    mut s = kit.new();
+    for wide in 60..260 {
+        s.n = wide;
+        kit.run(&mut ui, &mut s, narrow);
+        a = ui.find("link").unwrap();
+        b = ui.find(", ").unwrap();
+        assert(abs(b.x - a.x - a.w) < 1.5 && abs(b.y - a.y) < 6.0);
+    }
+}

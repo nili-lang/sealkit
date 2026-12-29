@@ -181,3 +181,32 @@ func test_tiles() {
     kit.run(&mut ui, &mut s, photos);
     assert(s.said == "99990");
 }
+
+func rows_in_a_page(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    s.count = 0;
+    ui.scroll("page", pad: 10);
+    ui.column();
+    for i in ui.list("Rows", 1000000, &mut s.pick) {
+        ui.item(i);
+        ui.label(f"r{i}");
+        ui.end();
+        s.count += 1;
+    }
+    ui.list_end();
+    ui.end();
+    for i in ui.tiles("Photos", 1000000, &mut s.n) {
+        ui.tile(i);
+        ui.end();
+        s.count += 1;
+    }
+    ui.tiles_end();
+    ui.end();
+}
+
+func test_long_lists_in_a_page_that_scrolls() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, rows_in_a_page);
+    assert(s.count < 200);
+    assert(ui.find("Rows").unwrap().h > 300.0);
+}

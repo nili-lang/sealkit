@@ -250,6 +250,10 @@ impl Layout for base.Ui {
             }
             if n.scroll_y {
                 low = min(low, 40.0);
+                // in a box that scrolls too it would be as long as all of its rows, and then every row is built
+                if n.grow > 0.0 {
+                    fit = min(fit, self.surfaces[self.here].h);
+                }
             }
             if n.fix_h >= 0.0 {
                 fit = n.fix_h;
@@ -300,16 +304,30 @@ impl Layout for base.Ui {
             mut end = start;
             mut x = 0.0;
             mut high = 0.0;
+            mut up = 0.0;
+            mut below = 0.0;
             while end < len(kids) {
                 c = &self.nodes[kids[end]];
+                // what can't be parted from it has to fit too
+                mut with = c.w;
+                mut j = end + 1;
+                while j < len(kids) && self.nodes[kids[j]].glued {
+                    with += self.nodes[kids[j]].w;
+                    j += 1;
+                }
                 if n.dir == base.Dir.Grid {
                     if end - start >= n.columns {
                         break;
                     }
-                } else if end > start && x + c.w > room + 0.01 {
+                } else if end > start && !c.glued && x + with > room + 0.01 {
                     break;
                 }
                 high = max(high, c.fit_h);
+                if c.up > 0.0 {
+                    up = max(up, c.up);
+                    below = max(below, c.fit_h - c.up);
+                    high = max(high, up + below);
+                }
                 x += (if n.dir == base.Dir.Grid { cell } else { c.w }) + n.gap;
                 end += 1;
             }
@@ -321,7 +339,7 @@ impl Layout for base.Ui {
                     c = self.nodes[k];
                     self.nodes[k].h = if n.dir == base.Dir.Grid && c.fill && c.fix_h < 0.0 { high } else { c.fit_h };
                     self.nodes[k].x = n.x + n.pad_x + cx;
-                    self.nodes[k].y = n.y + n.pad_y + y + (if n.dir == base.Dir.Grid { 0.0 } else { (high - self.nodes[k].h) / 2.0 });
+                    self.nodes[k].y = n.y + n.pad_y + y + (if n.dir == base.Dir.Grid { 0.0 } else { if c.up > 0.0 { up - c.up } else { (high - self.nodes[k].h) / 2.0 } });
                     cx += (if n.dir == base.Dir.Grid { cell } else { c.w }) + n.gap;
                 }
             }

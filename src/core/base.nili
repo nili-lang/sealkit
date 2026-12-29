@@ -134,6 +134,10 @@ pub struct Node {
     // a picture: as wide as this if there is room, and the height follows
     ratio: float = 0.0,
     natural_w: float = 0.0,
+    // how far the letters go up, for texts of different sizes on one line
+    up: float = 0.0,
+    // stays on the line of the one before it
+    glued: bool = false,
     // stays where it is while the others go sideways
     stick: bool = false,
     // on top, but the mouse goes through
@@ -485,7 +489,9 @@ pub ikwid func why() -> String {
 pub func make(headless: bool) -> Ui {
     ikwid {
         if headless {
-            sdl.SDL_SetHint("SDL_VIDEO_DRIVER", "offscreen");
+            // the other one wants opengl on a mac
+            driver = if from_c(sdl.SDL_GetPlatform()) == "macOS" { "dummy" } else { "offscreen" };
+            sdl.SDL_SetHint("SDL_VIDEO_DRIVER", driver);
         }
         sdl.SDL_SetHint("SDL_MOUSE_FOCUS_CLICKTHROUGH", "1");
         // where the keyboard shows its choices is told below, the text being written is drawn here

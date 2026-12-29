@@ -265,6 +265,7 @@ impl Rich for base.Ui {
         i = self.open(base.Node { id, dir: base.Dir.Row, wrap: true, fill: true, align_: base.Align.Center });
         self.say(i, access.info(access.Role.Text, whole));
         mut hit: Option[String] = None;
+        mut glued = false;
         for k, s in spans {
             one = fonts.hash_int(id, k + 1);
             linked = len(s.link) > 0;
@@ -275,7 +276,8 @@ impl Rich for base.Ui {
             for word in pieces(s.text) {
                 mut w = self.words_of(word, if s.bold { 700 } else { 400 }, color, if s.code { points - 1.0 } else { points });
                 w.face = if s.code { fonts.Face.Mono } else if s.slanted { fonts.Face.Slanted } else { fonts.Face.Text };
-                n = self.words_node(w, base.Node { id: if linked && first { one } else { 0 }, hit: linked, focusable: linked && first, press: linked, back: if s.code { t.text.fade(0.07) } else { draw.Color {} }, radius: 3.0, pad_y: if s.code { 1.0 } else { 0.0 } });
+                up = self.fonts.up(w.face, w.weight, w.size) + if s.code { 1.0 } else { 0.0 };
+                n = self.words_node(w, base.Node { up, glued, id: if linked && first { one } else { 0 }, hit: linked, focusable: linked && first, press: linked, back: if s.code { t.text.fade(0.07) } else { draw.Color {} }, radius: 3.0, pad_y: if s.code { 1.0 } else { 0.0 } });
                 if linked {
                     self.draw_on(n, base.Shape.Box(base.px(0.0), base.part(1.0, -2.0), base.part(1.0), base.px(1.0), 0.0, t.accent.fade(if d.hover { 1.0 } else { 0.4 })));
                     if first {
@@ -283,6 +285,7 @@ impl Rich for base.Ui {
                     }
                 }
                 first = false;
+                glued = !word.ends_with(" ");
             }
             if d.hover {
                 self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
