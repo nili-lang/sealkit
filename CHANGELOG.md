@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 0.2.0
 
 New widgets: `popover`, `palette`, `crumbs`, `pager`, `tiles`, `tags`, `suggest`, `combo_many`, `time`, `slider_range`,
 `rich`, `markdown`, `dots_chart`, `empty`. Tabs can have a cross with `closable`.
