@@ -1,0 +1,183 @@
+import sealkit;
+import tests.support.kit;
+
+func lists(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(pad: 10);
+    for i in ui.list_many("Rows", s.count, &mut s.many, height: 200) {
+        ui.item(i);
+        ui.label(f"row {i}");
+        ui.end();
+        s.n += 1;
+    }
+    ui.list_end();
+    if ui.opened() >= 0 {
+        s.said = f"open {ui.opened()}";
+    }
+    ui.end();
+}
+
+func test_list() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    s.count = 1000000;
+    kit.run(&mut ui, &mut s, lists);
+    ui.click("row 2");
+    kit.run(&mut ui, &mut s, lists);
+    assert(s.many == Vec.from([2]));
+    ui.press("shift+down");
+    ui.press("shift+down");
+    kit.run(&mut ui, &mut s, lists);
+    assert(s.many == Vec.from([2, 3, 4]));
+    ui.held_ctrl = true;
+    ui.click("row 3");
+    kit.run(&mut ui, &mut s, lists);
+    ui.held_ctrl = false;
+    assert(s.many == Vec.from([2, 4]));
+    ui.press("end");
+    s.n = 0;
+    kit.run(&mut ui, &mut s, lists);
+    assert(s.many == Vec.from([999999]) && ui.find("row 999999").is_some() && ui.find("row 2").is_none());
+    // only what is seen was built
+    assert(s.n < 400);
+    ui.press("enter");
+    kit.run(&mut ui, &mut s, lists);
+    assert(s.said == "open 999999");
+    // rows go away under the selection
+    s.count = 3;
+    kit.run(&mut ui, &mut s, lists);
+    assert(len(s.many) == 0 && ui.find("row 2").is_some());
+    s.count = 0;
+    kit.run(&mut ui, &mut s, lists);
+    ui.press("down");
+    ui.press("ctrl+a");
+    kit.run(&mut ui, &mut s, lists);
+    assert(len(s.many) == 0);
+    s.count = 5;
+    ui.press("ctrl+a");
+    kit.run(&mut ui, &mut s, lists);
+    assert(len(s.many) == 5);
+    ui.click("row 1", 2);
+    kit.run(&mut ui, &mut s, lists);
+    assert(s.said == "open 1");
+}
+
+func tables(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    columns = Vec.from([sealkit.column("Name", 100, grow: true), sealkit.column("Size", 80)]);
+    for r in ui.table("Files", &columns, 20, &mut s.table, height: 300) {
+        ui.table_row(r);
+        ui.cell(f"name {r}");
+        ui.cell(f"size {r}");
+        ui.end();
+    }
+    ui.table_end();
+    if ui.sorted() {
+        s.n += 1;
+    }
+}
+
+func test_table() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, tables);
+    ui.click("Size");
+    kit.run(&mut ui, &mut s, tables);
+    assert(s.table.by == 1 && !s.table.down && s.n == 1);
+    ui.click("Size");
+    kit.run(&mut ui, &mut s, tables);
+    assert(s.table.by == 1 && s.table.down && s.n == 2);
+    ui.click("name 3");
+    kit.run(&mut ui, &mut s, tables);
+    assert(s.table.picked == Vec.from([3]));
+    // the edge of a title makes the column wider, and doesn't sort
+    a = ui.find("Size").unwrap();
+    b = ui.find("size 3").unwrap();
+    edge = sealkit.at(a.x + a.w - 3.0, a.y + 10.0);
+    ui.drag_to(edge, sealkit.at(edge.x - 30.0, edge.y));
+    kit.run(&mut ui, &mut s, tables);
+    assert(s.n == 2);
+    c = ui.find("size 3").unwrap();
+    assert(c.w < b.w - 20.0);
+}
+
+func trees(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.tree("Project", &mut s.text);
+    if ui.branch("src") {
+        ui.leaf("main");
+        if ui.branch("gen") {
+            ui.leaf("expr");
+            ui.branch_end();
+        }
+        ui.branch_end();
+    }
+    ui.leaf("readme");
+    ui.tree_end();
+    if ui.opened() >= 0 {
+        s.n += 1;
+    }
+}
+
+func test_tree() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, trees);
+    ui.click("src", 2);
+    kit.run(&mut ui, &mut s, trees);
+    assert(s.text == "src" && ui.find("main").is_some());
+    ui.press("down");
+    ui.press("down");
+    ui.press("right");
+    kit.run(&mut ui, &mut s, trees);
+    ui.press("right");
+    kit.run(&mut ui, &mut s, trees);
+    assert(s.text == "src/gen/expr");
+    ui.press("enter");
+    kit.run(&mut ui, &mut s, trees);
+    assert(s.n == 1);
+    ui.press("left");
+    kit.run(&mut ui, &mut s, trees);
+    ui.press("left");
+    kit.run(&mut ui, &mut s, trees);
+    assert(s.text == "src/gen" && ui.find("expr").is_none());
+}
+
+func photos(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    s.count = 0;
+    for i in ui.tiles("Photos", 100000, &mut s.pick, 140, 100) {
+        ui.tile(i);
+        ui.label(f"p{i}", wrap: false);
+        ui.end();
+        s.count += 1;
+    }
+    ui.tiles_end();
+    if ui.opened() >= 0 {
+        s.said = to_string(ui.opened());
+    }
+}
+
+func test_tiles() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, photos);
+    // 900 wide has room for six
+    assert(s.count < 100);
+    a = ui.find("p0").unwrap();
+    b = ui.find("p5").unwrap();
+    c = ui.find("p6").unwrap();
+    assert(a.y == b.y && c.y > a.y && abs((c.x + c.w / 2.0) - (a.x + a.w / 2.0)) < 1.0);
+    ui.click("p7");
+    kit.run(&mut ui, &mut s, photos);
+    assert(s.pick == 7);
+    ui.press("down");
+    ui.press("right");
+    kit.run(&mut ui, &mut s, photos);
+    assert(s.pick == 14);
+    ui.press("end");
+    kit.run(&mut ui, &mut s, photos);
+    assert(s.pick == 99999 && ui.find("p99999").unwrap().h > 0.0 && s.count < 100);
+    ui.press("enter");
+    kit.run(&mut ui, &mut s, photos);
+    assert(s.said == "99999");
+    ui.click("p99990", 2);
+    kit.run(&mut ui, &mut s, photos);
+    assert(s.said == "99990");
+}

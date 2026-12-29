@@ -1,0 +1,262 @@
+import sealkit;
+import src.core.edit;
+import src.graphics.theme;
+import std.fs;
+import tests.support.kit;
+
+func other(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(pad: 10);
+    ui.heading("First");
+    if ui.button("More") {
+        s.open = true;
+    }
+    if ui.window("Second", &mut s.open, 300, 200) {
+        if ui.button("Inside") {
+            s.n += 1;
+        }
+        ui.end();
+    }
+    for i in 0..len(s.order) {
+        ui.label(s.order[i]);
+        ui.draggable(s.order[i]);
+        if let Some(what) = ui.dropped() {
+            s.said = f"{what} on {s.order[i]}";
+        }
+    }
+    ui.label("Drop files");
+    for f in ui.dropped_files() {
+        s.said = f.clone();
+    }
+    ui.end();
+    if ui.close_asked() && s.on {
+        ui.keep_open();
+        s.said = String.from("not yet");
+    }
+}
+
+func test_windows() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, other);
+    ui.click("More");
+    kit.run(&mut ui, &mut s, other);
+    assert(ui.find("Inside").is_some());
+    ui.mouse_surface = 1;
+    ui.click("Inside");
+    kit.run(&mut ui, &mut s, other);
+    assert(s.n == 1);
+    ui.surfaces[1].close = true;
+    kit.run(&mut ui, &mut s, other);
+    assert(!s.open && len(ui.surfaces) == 1 && ui.find("Inside").is_none());
+    // closing can be put off
+    s.on = true;
+    ui.close_window();
+    kit.run(&mut ui, &mut s, other);
+    assert(s.said == "not yet" && ui.frame());
+    other(&mut ui, &mut s);
+    s.on = false;
+    ui.close_window();
+    ui.frame();
+    other(&mut ui, &mut s);
+    assert(!ui.frame());
+}
+
+func test_dragging() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    s.order = Vec.from([String.from("Fish"), String.from("Crab")]);
+    kit.run(&mut ui, &mut s, other);
+    a = ui.middle("Fish");
+    b = ui.middle("Crab");
+    ui.drag_to(a, b);
+    kit.run(&mut ui, &mut s, other);
+    assert(s.said == "Fish on Crab");
+    ui.drop_file("Drop files", "/tmp/a.txt");
+    kit.run(&mut ui, &mut s, other);
+    assert(s.said == "/tmp/a.txt");
+}
+
+func answers(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.next_is(tip: "This helps");
+    if ui.button("Open") {
+        ui.ask_open("file");
+        ui.toast("Asked");
+    }
+    if let Some(files) = ui.chosen("file") {
+        s.n = len(files);
+        s.said = files.join(",");
+    }
+}
+
+func test_answers_tips_and_toasts() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, answers);
+    ui.click("Open");
+    kit.run(&mut ui, &mut s, answers);
+    assert(ui.find("Asked").is_some());
+    ui.answer("file", &Vec.from(["/a b", "/c"]));
+    kit.run(&mut ui, &mut s, answers);
+    assert(s.n == 2 && s.said == "/a b,/c");
+    ui.answer("file", &Vec.new());
+    ui.pass(5000);
+    kit.run(&mut ui, &mut s, answers);
+    assert(s.n == 0 && ui.find("Asked").is_none());
+    assert(ui.find("This helps").is_some());
+}
+
+func looks(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.scroll(pad: 10);
+    for i in 0..40 {
+        ui.button(f"b{i}");
+    }
+    ui.split("Panes", 100);
+    ui.label("left");
+    ui.split_next();
+    ui.label("right");
+    ui.split_end();
+    s.n = ui.width();
+    ui.end();
+}
+
+func test_scroll_zoom_and_theme() {
+    mut ui = sealkit.headless(400, 300);
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, looks);
+    assert(s.n == 400);
+    ui.scroll_on("b1", 200.0);
+    kit.run(&mut ui, &mut s, looks);
+    assert(ui.find("b1").unwrap().h == 0.0 && ui.find("b8").unwrap().h > 0.0);
+    // the keyboard brings what it goes to into sight
+    ui.click("b8");
+    for _ in 0..12 {
+        ui.press("tab");
+    }
+    kit.run(&mut ui, &mut s, looks);
+    assert(ui.has_focus("b20") && ui.find("b20").unwrap().h > 0.0);
+    ui.set_zoom(2.0);
+    ui.set_dark(true);
+    kit.run(&mut ui, &mut s, looks);
+    assert(s.n == 200 && ui.is_dark());
+    file = "sealkit test.png";
+    ui.picture_to(file).unwrap();
+    assert(fs.size(file).unwrap() > 1000);
+    fs.remove_all(file).unwrap();
+}
+
+func test_letters() {
+    assert(edit.letters("a👨‍👩‍👧b") == Vec.from([0, 1, 19, 20]));
+    assert(edit.word_after("ab  çd e", 0) == 4 && edit.word_before("ab  çd", 7) == 4);
+    assert(edit.word_after("a.b", 0) == 1 && edit.after("é", 0) == 2 && edit.before("ab\ncd", 3) == 2);
+}
+
+func placed(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column();
+    ui.button("Before");
+    ui.next_is(focus: s.on);
+    s.on = false;
+    ui.field("Name", &mut s.text);
+    ui.end();
+}
+
+func test_focus_on_the_next() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, placed);
+    assert(!ui.has_focus("Name"));
+    s.on = true;
+    kit.run(&mut ui, &mut s, placed);
+    assert(ui.has_focus("Name"));
+    ui.type_text("Nili");
+    kit.run(&mut ui, &mut s, placed);
+    assert(s.text == "Nili");
+}
+
+// ---- touch, themes, languages and small things
+
+func long_list(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.scroll("page");
+    for i in 0..60 {
+        if ui.button(f"b{i}") {
+            s.n += 1;
+        }
+    }
+    ui.end();
+}
+
+func test_a_finger_scrolls() {
+    mut ui = sealkit.headless(400, 300);
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, long_list);
+    ui.touch = true;
+    p = ui.middle("b5");
+    ui.drag_to(p, sealkit.at(p.x, p.y - 120.0));
+    kit.run(&mut ui, &mut s, long_list);
+    // it went along, and the button under the finger wasn't clicked
+    assert(s.n == 0 && ui.find("b5").unwrap().h <= 0.0);
+    mut there = 0;
+    while ui.find(f"b{there}").unwrap().h < 20.0 {
+        there += 1;
+    }
+    ui.click(f"b{there + 1}");
+    kit.run(&mut ui, &mut s, long_list);
+    assert(s.n == 1);
+}
+
+func test_a_theme_can_be_read() {
+    for hex in [0xffff00, 0xffffff, 0x000000, 0xff0000, 0x00ff66, 0x8040ff] {
+        for start in [sealkit.light(), sealkit.dark()] {
+            t = sealkit.with_accent(start, sealkit.rgb(hex));
+            assert(theme.contrast(t.accent, t.panel) >= 4.4);
+            assert(theme.contrast(t.accent, t.on_accent) >= 4.4);
+            assert(theme.contrast(t.text, t.ground) >= 7.0 && theme.contrast(t.quiet, t.panel) >= 4.0);
+        }
+    }
+    for dark in [false, true] {
+        t = sealkit.strong(dark);
+        assert(theme.contrast(t.quiet, t.ground) >= 7.0 && theme.contrast(t.accent, t.ground) >= 7.0);
+    }
+}
+
+func test_languages() {
+    mut ui = sealkit.headless();
+    for code in ["en", "tr", "de", "fr", "es", "it", "pt", "nl", "pl", "ru", "ja", "zh"] {
+        assert(ui.set_language(code));
+        assert(len(ui.words.months) == 12 && len(ui.words.days) == 7 && len(ui.words.hide) > 0);
+    }
+    assert(ui.set_language("de_AT") && ui.words.yes == "Ja");
+    assert(!ui.set_language("xx") && !ui.set_language("") && ui.words.yes == "Ja");
+}
+
+func moving(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.inspector();
+    s.v = ui.animate("bar", if s.on { 100.0 } else { 0.0 });
+    ui.row();
+    ui.label("Hello");
+    ui.end();
+    ui.image("nothing here.png", about: "Lost");
+    ui.canvas("Paper", height: 100);
+    ui.draw_curve(sealkit.at(0.0, 0.0), sealkit.at(50.0, 0.0), sealkit.at(50.0, 90.0), sealkit.at(100.0, 90.0));
+    ui.draw_fade(0.0, 0.0, 100.0, 50.0, sealkit.rgb(0xff0000), sealkit.rgb(0x0000ff));
+    assert(!ui.draw_image("nothing here.png", 0.0, 0.0, 10.0, 10.0));
+    ui.dots_chart("Size", &Vec.from([sealkit.dots("a", &Vec.from([sealkit.at(1.0, 2.0), sealkit.at(3.0, 5.0)])), sealkit.dots("none", &Vec.new())]));
+}
+
+func test_small_things() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, moving);
+    assert(s.v == 0.0);
+    s.on = true;
+    ui.press("ctrl+shift+i");
+    ui.hover_on("Hello");
+    for _ in 0..100 {
+        ui.pass(16);
+        kit.run(&mut ui, &mut s, moving);
+    }
+    assert(s.v == 100.0 && ui.inspecting);
+    file = "sealkit small.png";
+    ui.picture_to(file).unwrap();
+    fs.remove_all(file).unwrap();
+    ui.waker().wake();
+}

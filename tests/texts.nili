@@ -1,0 +1,71 @@
+import sealkit;
+import src.widgets.rich;
+import tests.support.kit;
+
+func parts(text: str) -> String {
+    return rich.spans_of(text).map(func(s: &sealkit.Span) -> String {
+        return f"{if s.bold { "b" } else { "" }}{if s.slanted { "i" } else { "" }}{if s.code { "c" } else { "" }}[{s.text}]{s.link}";
+    }).join("");
+}
+
+func test_spans() {
+    assert(parts("a **b** *c* `d*e` [f](g) h") == "[a ]b[b][ ]i[c][ ]c[d*e][ ][f]g[ h]");
+    assert(parts("2 * 3 * 4") == "[2 * 3 * 4]");
+    assert(parts("snake_case_name ğ * ` [x] **") == "[snake_case_name ğ * ` [x] **]");
+    assert(parts("\\*no\\* **a *b* c**") == "[*no* ]b[a ]bi[b]b[ c]");
+    assert(parts("") == "" && parts("🦭**🦭**") == "[🦭]b[🦭]");
+}
+
+TEXT = "# Seals\n\nThey **swim** and\nthey sleep. See [the page](https://example.org).\n\n- one\n  goes on\n  - deeper\n1. first\n\n- [x] done\n- [ ] open\n\n> a quote\n> of two lines\n\n```nili\nfunc main() {}\n```\n\n| Name | Age |\n|---|---|\n| Nili | 3 |\n| Arp |\n\n---\nend";
+
+func page(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.scroll("page", pad: 10);
+    if let Some(address) = ui.markdown("readme", TEXT, open: false) {
+        s.said = address;
+        s.n += 1;
+    }
+    ui.end();
+}
+
+func test_markdown() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, page);
+    all = ui.names();
+    for want in ["Seals", "They swim and they sleep. See the page.", "one goes on", "deeper", "a quote of two lines", "func main() {}", "Name", "Nili", "3", "Arp", "end"] {
+        assert(all.contains(String.from(want)));
+    }
+    assert(ui.is_checked("done") && !ui.is_checked("open"));
+    ui.click("the page");
+    kit.run(&mut ui, &mut s, page);
+    assert(s.said == "https://example.org" && s.n == 1);
+}
+
+func strange(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.scroll("page", pad: 10);
+    ui.markdown("text", s.text, open: false);
+    ui.end();
+}
+
+func test_markdown_that_is_broken() {
+    mut ui = sealkit.headless(300, 200);
+    mut s = kit.new();
+    for text in ["", "```", "|", "|\n|-", "a|b\n-|-", "![", "![a](nothing.png)", "[a](", ">", "- ", "#", "####### x", "1.", "**", "\\", "`", "- [ ]", "\t- a\n\t\t- b", "---\n***\n___", "| |\n|-|\n|||||"] {
+        s.text = String.from(text);
+        kit.run(&mut ui, &mut s, strange);
+    }
+}
+
+func test_empty_place() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, func(ui: &mut sealkit.Ui, s: &mut kit.S) {
+        ui.empty(sealkit.Icon.Seal, "No notes yet", "Everything you write is kept here.");
+        if ui.button("Write one") {
+            s.n += 1;
+        }
+        ui.end();
+    });
+    r = ui.find("Write one").unwrap();
+    assert(abs(r.x + r.w / 2.0 - 450.0) < 2.0 && r.y > ui.find("No notes yet").unwrap().y);
+}

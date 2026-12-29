@@ -1,0 +1,67 @@
+import sealkit;
+import tests.support.kit;
+
+func buttons(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(pad: 10);
+    if ui.button("Add") {
+        s.n += 1;
+    }
+    ui.next_is(disabled: true);
+    if ui.button("Off") {
+        s.n += 100;
+    }
+    ui.check("News", &mut s.on);
+    ui.radio("One", &mut s.pick, 0);
+    ui.radio("Two", &mut s.pick, 1);
+    ui.slider("Volume", &mut s.v, 0.0, 100.0, 5.0);
+    ui.end();
+}
+
+func test_buttons() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, buttons);
+    ui.click("Add");
+    kit.run(&mut ui, &mut s, buttons);
+    assert(s.n == 1);
+    ui.click("Off");
+    ui.click("News");
+    ui.click("Two");
+    kit.run(&mut ui, &mut s, buttons);
+    assert(s.n == 1 && s.on && s.pick == 1);
+    assert(ui.is_checked("News") && ui.is_checked("Two") && !ui.is_checked("One"));
+    // two quick clicks are two clicks
+    ui.click("Add");
+    ui.click("Add");
+    kit.run(&mut ui, &mut s, buttons);
+    assert(s.n == 3);
+}
+
+func test_keyboard() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, buttons);
+    ui.press("tab");
+    kit.run(&mut ui, &mut s, buttons);
+    assert(ui.has_focus("Add"));
+    ui.press("enter");
+    ui.press("space");
+    kit.run(&mut ui, &mut s, buttons);
+    assert(s.n == 2);
+    // what is off is left out
+    ui.press("tab");
+    kit.run(&mut ui, &mut s, buttons);
+    assert(ui.has_focus("News"));
+    ui.press("shift+tab");
+    ui.press("shift+tab");
+    kit.run(&mut ui, &mut s, buttons);
+    assert(ui.has_focus("Volume"));
+    ui.press("right");
+    ui.press("right");
+    ui.press("left");
+    kit.run(&mut ui, &mut s, buttons);
+    assert(s.v == 15.0);
+    ui.press("end");
+    kit.run(&mut ui, &mut s, buttons);
+    assert(s.v == 100.0);
+}

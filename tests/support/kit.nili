@@ -1,0 +1,36 @@
+// what the tests share: some state for a view to change, and frames until nothing moves
+import sealkit;
+
+pub struct S {
+    n: int = 0,
+    on: bool = false,
+    pick: int = 0,
+    v: float = 10.0,
+    text: String,
+    more: String,
+    open: bool = false,
+    said: String,
+    many: Vec[int],
+    table: sealkit.Table,
+    day: sealkit.Date,
+    color: sealkit.Color,
+    count: int = 0,
+    order: Vec[String],
+}
+
+pub func new() -> S {
+    return S { text: String.new(), more: String.new(), said: String.new(), many: Vec.new(), table: sealkit.table(), day: sealkit.Date { year: 2028, month: 2, day: 28 }, color: sealkit.rgb(0x336699), order: Vec.new() };
+}
+
+// frames until nothing moves anymore
+pub func run(ui: &mut sealkit.Ui, s: &mut S, view: &func(&mut sealkit.Ui, &mut S)) {
+    for i in 0..60 {
+        ui.frame();
+        view(ui, s);
+        if i > 2 && !ui.is_busy() {
+            break;
+        }
+    }
+    ui.frame();
+    view(ui, s);
+}

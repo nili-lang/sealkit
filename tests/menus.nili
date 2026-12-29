@@ -1,0 +1,173 @@
+import sealkit;
+import tests.support.kit;
+
+func menus(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.menu_bar();
+    if ui.menu("File") {
+        if ui.menu_item("New", "ctrl+n") {
+            s.said = String.from("new");
+        }
+        if ui.submenu("Recent") {
+            if ui.menu_item("a.txt") {
+                s.said = String.from("a");
+            }
+            ui.end();
+        }
+        ui.end();
+    }
+    if ui.menu("Edit") {
+        if ui.menu_item("Copy it") {
+            s.said = String.from("copy");
+        }
+        ui.end();
+    }
+    ui.end();
+    if ui.shortcut("ctrl+n") {
+        s.said = String.from("key");
+    }
+    ui.column(pad: 20);
+    ui.card(width: 200);
+    ui.label("Right here");
+    ui.end();
+    if ui.context_menu() {
+        if ui.menu_item("Look") {
+            s.said = String.from("look");
+        }
+        ui.end();
+    }
+    if ui.button("Ask") {
+        s.open = true;
+    }
+    if ui.dialog("Rename", &mut s.open) {
+        ui.field("New name", &mut s.text);
+        if ui.button("Done") {
+            s.open = false;
+        }
+        ui.end();
+    }
+    if let Some(yes) = ui.confirm("Sure?", "Really?", &mut s.on, "Do it") {
+        s.said = String.from(if yes { "yes" } else { "no" });
+    }
+    ui.end();
+}
+
+func test_menus() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, menus);
+    ui.click("File");
+    kit.run(&mut ui, &mut s, menus);
+    ui.hover_on("Recent");
+    kit.run(&mut ui, &mut s, menus);
+    ui.click("a.txt");
+    kit.run(&mut ui, &mut s, menus);
+    assert(s.said == "a" && ui.find("Recent").is_none());
+    // with one open, the mouse goes to the next
+    ui.click("File");
+    kit.run(&mut ui, &mut s, menus);
+    ui.hover_on("Edit");
+    kit.run(&mut ui, &mut s, menus);
+    assert(ui.find("Recent").is_none());
+    ui.click("Copy it");
+    kit.run(&mut ui, &mut s, menus);
+    assert(s.said == "copy");
+    ui.press("ctrl+n");
+    kit.run(&mut ui, &mut s, menus);
+    assert(s.said == "key");
+    ui.right_click("Right here");
+    kit.run(&mut ui, &mut s, menus);
+    ui.click("Look");
+    kit.run(&mut ui, &mut s, menus);
+    assert(s.said == "look");
+    // all of it with the keyboard
+    ui.press("tab");
+    kit.run(&mut ui, &mut s, menus);
+    assert(ui.has_focus("File"));
+    ui.press("enter");
+    kit.run(&mut ui, &mut s, menus);
+    ui.press("right");
+    kit.run(&mut ui, &mut s, menus);
+    ui.press("enter");
+    kit.run(&mut ui, &mut s, menus);
+    assert(s.said == "copy");
+}
+
+func test_dialog() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, menus);
+    ui.click("Ask");
+    kit.run(&mut ui, &mut s, menus);
+    assert(s.open && ui.has_focus("New name"));
+    ui.type_text("fok");
+    // what is behind can't be reached, not with the mouse and not with tab
+    p = ui.find("File").unwrap();
+    ui.click_at(p.x + 5.0, p.y + 5.0);
+    kit.run(&mut ui, &mut s, menus);
+    assert(s.text == "fok" && s.open && ui.find("Recent").is_none());
+    for _ in 0..7 {
+        ui.press("tab");
+        kit.run(&mut ui, &mut s, menus);
+        assert(!ui.has_focus("File") && !ui.has_focus("Ask"));
+    }
+    ui.press("escape");
+    kit.run(&mut ui, &mut s, menus);
+    assert(!s.open);
+    ui.click("Ask");
+    kit.run(&mut ui, &mut s, menus);
+    ui.click("Done");
+    kit.run(&mut ui, &mut s, menus);
+    assert(!s.open && ui.find("New name").is_none());
+    s.on = true;
+    kit.run(&mut ui, &mut s, menus);
+    ui.click("Do it");
+    kit.run(&mut ui, &mut s, menus);
+    assert(s.said == "yes" && !s.on);
+    s.on = true;
+    kit.run(&mut ui, &mut s, menus);
+    ui.press("escape");
+    kit.run(&mut ui, &mut s, menus);
+    assert(s.said == "no" && !s.on);
+}
+
+func test_escape_closes_a_menu() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, menus);
+    ui.click("File");
+    kit.run(&mut ui, &mut s, menus);
+    assert(ui.find("New").is_some());
+    ui.press("escape");
+    kit.run(&mut ui, &mut s, menus);
+    assert(ui.find("New").is_none());
+}
+
+func one_menu(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.row();
+    if ui.menu_button("Actions") {
+        ui.menu_item("Copy");
+        ui.end();
+    }
+    ui.combo("Fruit", &mut s.pick, &Vec.from(["Apple", "Pear"]));
+    ui.date("Birthday", &mut s.day);
+    ui.end();
+}
+
+func test_a_click_on_its_button_closes_a_menu() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, one_menu);
+    for w in [("Actions", "Copy"), ("Fruit", "Pear"), ("Birthday", "Today")] {
+        for open in [true, false, true, false] {
+            ui.click(w.0);
+            kit.run(&mut ui, &mut s, one_menu);
+            assert(ui.find(w.1).is_some() == open);
+        }
+        // and with the keyboard after the mouse
+        ui.press("enter");
+        kit.run(&mut ui, &mut s, one_menu);
+        assert(ui.find(w.1).is_some());
+        ui.press("escape");
+        kit.run(&mut ui, &mut s, one_menu);
+    }
+}

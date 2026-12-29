@@ -1,0 +1,302 @@
+import sealkit;
+import tests.support.kit;
+
+func field(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(pad: 10);
+    ui.field("Name", &mut s.text);
+    if ui.entered() {
+        s.n += 1;
+    }
+    ui.field("Secret", &mut s.more, password: true);
+    ui.end();
+}
+
+func test_field() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, field);
+    ui.click("Name");
+    ui.type_text("İyi günler fok");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "İyi günler fok");
+    ui.press("backspace");
+    ui.press("ctrl+left");
+    ui.type_text("x");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "İyi günler xfo");
+    ui.press("ctrl+z");
+    ui.press("ctrl+z");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "İyi günler fok");
+    ui.press("ctrl+shift+z");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "İyi günler fo");
+    ui.press("ctrl+a");
+    ui.press("ctrl+x");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "" && ui.clipboard() == "İyi günler fo");
+    ui.press("ctrl+v");
+    ui.press("ctrl+v");
+    ui.press("enter");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "İyi günler foİyi günler fo" && s.n == 1);
+    // over a flag and a family there is one step each
+    s.text = String.from("🇹🇷👨‍👩‍👧é");
+    ui.press("end");
+    ui.press("backspace");
+    ui.press("backspace");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "🇹🇷");
+}
+
+func test_mouse_selects() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    s.text = String.from("one two three");
+    kit.run(&mut ui, &mut s, field);
+    r = ui.find("Name").unwrap();
+    ui.click_at(r.x + 52.0, r.y + 15.0, 2);
+    kit.run(&mut ui, &mut s, field);
+    ui.type_text("2");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "one 2 three");
+    ui.drag_to(sealkit.at(r.x + 12.0, r.y + 15.0), sealkit.at(r.x + 400.0, r.y + 15.0));
+    kit.run(&mut ui, &mut s, field);
+    ui.press("ctrl+c");
+    kit.run(&mut ui, &mut s, field);
+    assert(ui.clipboard() == "one 2 three");
+    // the menu does the same as the keys
+    ui.right_click("Name");
+    kit.run(&mut ui, &mut s, field);
+    ui.click("Cut");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "");
+}
+
+func test_password_stays_secret() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, field);
+    ui.click("Secret");
+    ui.type_text("fokğ");
+    ui.press("ctrl+a");
+    ui.press("ctrl+c");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.more == "fokğ" && ui.clipboard() == "" && ui.value_of("Secret") == "••••");
+    ui.press("backspace");
+    ui.type_text("a");
+    ui.press("left");
+    ui.type_text("b");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.more == "ba");
+}
+
+func test_composing() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, field);
+    ui.click("Name");
+    ui.compose_text("にほ", 2);
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "");
+    ui.type_text("日本");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "日本");
+}
+
+// the program changes the text while the field has the cursor in it and steps to take back
+func test_text_changes_behind_the_field() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, field);
+    ui.click("Name");
+    ui.type_text("something long");
+    kit.run(&mut ui, &mut s, field);
+    s.text = String.from("ğğ");
+    kit.run(&mut ui, &mut s, field);
+    ui.press("ctrl+z");
+    ui.press("ctrl+shift+z");
+    ui.type_text("!");
+    kit.run(&mut ui, &mut s, field);
+    assert(s.text == "ğğ!");
+}
+
+func area(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(pad: 10);
+    ui.area("Diary", &mut s.text, height: 120, code: s.on);
+    ui.end();
+}
+
+func test_area() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, area);
+    ui.click("Diary");
+    ui.type_text("one");
+    ui.press("enter");
+    ui.type_text("two more");
+    ui.press("up");
+    ui.press("end");
+    ui.type_text("!");
+    ui.press("ctrl+end");
+    ui.type_text("?");
+    kit.run(&mut ui, &mut s, area);
+    assert(s.text == "one!\ntwo more?");
+    ui.press("home");
+    ui.press("shift+up");
+    ui.press("delete");
+    kit.run(&mut ui, &mut s, area);
+    assert(s.text == "two more?");
+}
+
+func test_code_area_keeps_the_indent() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    s.on = true;
+    kit.run(&mut ui, &mut s, area);
+    ui.click("Diary");
+    ui.press("tab");
+    ui.type_text("a");
+    ui.press("enter");
+    ui.type_text("b");
+    kit.run(&mut ui, &mut s, area);
+    assert(s.text == "    a\n    b");
+}
+
+func test_area_scrolls_to_the_cursor() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    for i in 0..3000 {
+        s.text.push(f"line {i} of a text that is long, and that nobody lays out as a whole\n");
+    }
+    kit.run(&mut ui, &mut s, area);
+    ui.click("Diary");
+    ui.press("ctrl+end");
+    ui.type_text("the end");
+    ui.press("pageup");
+    ui.press("pagedown");
+    kit.run(&mut ui, &mut s, area);
+    assert(s.text.ends_with("the end"));
+}
+
+func numbers(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(pad: 10);
+    ui.number("Amount", &mut s.v, 0.5, 0.0, 20.0);
+    ui.whole("Count", &mut s.n, 1, 0, 3);
+    ui.end();
+}
+
+func test_numbers() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, numbers);
+    ui.click("Amount +");
+    ui.click("Amount +");
+    ui.click("Count -");
+    kit.run(&mut ui, &mut s, numbers);
+    assert(s.v == 11.0 && s.n == 0);
+    ui.click("Amount");
+    ui.press("ctrl+a");
+    ui.type_text("7,25");
+    kit.run(&mut ui, &mut s, numbers);
+    assert(s.v == 7.25);
+    ui.press("ctrl+a");
+    ui.type_text("900");
+    kit.run(&mut ui, &mut s, numbers);
+    assert(s.v == 20.0);
+    ui.click("Count");
+    for _ in 0..5 {
+        ui.press("up");
+    }
+    kit.run(&mut ui, &mut s, numbers);
+    assert(s.n == 3);
+}
+
+// ---- code
+
+func program(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    red = sealkit.rgb(0xff0000);
+    ui.area("Program", &mut s.text, code: true, wrap: false, numbers: true, height: 200, marks: &Vec.from([sealkit.Mark { from: 0, to: 4, color: red }, sealkit.Mark { from: 5, to: 900, color: red }]));
+    let (a, b) = ui.selection("Program");
+    s.n = a * 1000 + b;
+    if s.open {
+        ui.select_text("Program", 4, 8);
+        s.open = false;
+    }
+}
+
+func test_lines_go_in_and_out() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    s.text = String.from("one\ntwo\n\nthree");
+    kit.run(&mut ui, &mut s, program);
+    ui.click("Program");
+    ui.press("ctrl+home");
+    ui.press("shift+down");
+    ui.press("shift+down");
+    ui.press("tab");
+    kit.run(&mut ui, &mut s, program);
+    assert(s.text == "    one\n    two\n\nthree");
+    ui.press("ctrl+[");
+    kit.run(&mut ui, &mut s, program);
+    assert(s.text == "one\ntwo\n\nthree");
+    ui.press("ctrl+z");
+    kit.run(&mut ui, &mut s, program);
+    assert(s.text == "    one\n    two\n\nthree");
+}
+
+func test_lines_move() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    s.text = String.from("one\ntwo\nthree");
+    kit.run(&mut ui, &mut s, program);
+    ui.click("Program");
+    ui.press("ctrl+home");
+    ui.press("alt+down");
+    kit.run(&mut ui, &mut s, program);
+    assert(s.text == "two\none\nthree");
+    ui.press("alt+down");
+    ui.press("alt+down");
+    kit.run(&mut ui, &mut s, program);
+    assert(s.text == "two\nthree\none");
+    ui.press("alt+up");
+    kit.run(&mut ui, &mut s, program);
+    assert(s.text == "two\none\nthree");
+}
+
+func test_selecting_from_outside() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    s.text = String.from("one\ntwo two\nthree");
+    s.open = true;
+    kit.run(&mut ui, &mut s, program);
+    assert(s.n == 4008 && ui.has_focus("Program"));
+    ui.type_text("x");
+    kit.run(&mut ui, &mut s, program);
+    assert(s.text == "one\nxtwo\nthree");
+}
+
+func wrong(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(pad: 10);
+    ui.next_is(problem: if s.text.contains("@") { "" } else { "An address has an @ in it" });
+    ui.field("Address", &mut s.text);
+    ui.field("After", &mut s.more);
+    ui.end();
+}
+
+func test_a_problem_under_a_field() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, wrong);
+    assert(ui.find("An address has an @ in it").is_some());
+    r = ui.find("Address").unwrap();
+    assert(r.w > 800.0 && ui.find("An address has an @ in it").unwrap().y >= r.y + r.h);
+    ui.click("Address");
+    // the field stays the same one while the problem goes away
+    for part in ["a", "@", "b"] {
+        ui.type_text(part);
+        kit.run(&mut ui, &mut s, wrong);
+    }
+    assert(s.text == "a@b" && ui.has_focus("Address"));
+    assert(ui.find("An address has an @ in it").is_none());
+}

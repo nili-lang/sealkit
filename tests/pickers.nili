@@ -1,0 +1,84 @@
+import sealkit;
+import src.widgets.pickers;
+import tests.support.kit;
+
+func pickers(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(pad: 10);
+    ui.combo("City", &mut s.pick, &Vec.from(["Adana", "Ankara", "Bursa", "Edirne", "Kars", "Konya", "Rize", "Sinop", "Van", "Zonguldak"]));
+    ui.combo("Fruit", &mut s.count, &Vec.from(["Apple", "Pear"]));
+    ui.date("Day", &mut s.day);
+    ui.color("Color", &mut s.color);
+    ui.tabs("Parts", &mut s.n, &Vec.from(["General", "Sound"]));
+    ui.end();
+}
+
+func test_combo() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, pickers);
+    ui.click("Fruit");
+    kit.run(&mut ui, &mut s, pickers);
+    ui.click("Pear");
+    kit.run(&mut ui, &mut s, pickers);
+    assert(s.count == 1 && ui.find("Apple").is_none());
+    // a long one is searched
+    ui.click("City");
+    kit.run(&mut ui, &mut s, pickers);
+    ui.type_text("si");
+    kit.run(&mut ui, &mut s, pickers);
+    ui.press("enter");
+    kit.run(&mut ui, &mut s, pickers);
+    assert(s.pick == 7 && ui.value_of("City") == "Sinop");
+    // a click elsewhere closes it and changes nothing
+    ui.click("Fruit");
+    kit.run(&mut ui, &mut s, pickers);
+    ui.click_at(700.0, 600.0);
+    kit.run(&mut ui, &mut s, pickers);
+    assert(s.count == 1 && ui.find("Apple").is_none());
+}
+
+func test_date() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, pickers);
+    ui.click("Day");
+    kit.run(&mut ui, &mut s, pickers);
+    ui.click("29 February 2028");
+    kit.run(&mut ui, &mut s, pickers);
+    assert(s.day.text() == "2028-02-29");
+    ui.press("up");
+    kit.run(&mut ui, &mut s, pickers);
+    assert(s.day.text() == "2028-03-01");
+    assert(pickers.weekday(2027, 1, 1) == 4 && pickers.weekday(2028, 2, 29) == 1 && pickers.weekday(2000, 1, 1) == 5);
+    assert(sealkit.Date { year: 2027, month: 1, day: 31 }.plus_months(1).text() == "2027-02-28");
+    assert(sealkit.Date { year: 2027, month: 1, day: 1 }.plus_days(-1).text() == "2026-12-31");
+}
+
+func test_color() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, pickers);
+    ui.click("Color");
+    kit.run(&mut ui, &mut s, pickers);
+    assert(s.color.hex() == 0x336699);
+    ui.click("Hex");
+    ui.press("ctrl+a");
+    ui.type_text("ff8000");
+    kit.run(&mut ui, &mut s, pickers);
+    assert(s.color.hex() == 0xff8000);
+    ui.press("escape");
+    kit.run(&mut ui, &mut s, pickers);
+    assert(ui.find("Hex").is_none());
+}
+
+func test_tabs() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, pickers);
+    ui.click("Sound");
+    kit.run(&mut ui, &mut s, pickers);
+    assert(s.n == 1);
+    ui.press("right");
+    kit.run(&mut ui, &mut s, pickers);
+    assert(s.n == 0 && ui.has_focus("General"));
+}

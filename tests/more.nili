@@ -1,0 +1,310 @@
+import sealkit;
+import src.widgets.overlays;
+import tests.support.kit;
+
+func strings(all: &Vec[str]) -> Vec[String] {
+    return all.map(func(s: &str) -> String { return String.from(*s); });
+}
+
+// ---- popover and palette
+
+func over(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(pad: 10);
+    if ui.button("Filter") {
+        s.open = !s.open;
+    }
+    if ui.popover("Filter box", &mut s.open) {
+        ui.check("Only new", &mut s.on);
+        ui.end();
+    }
+    ui.button("Elsewhere");
+    ui.end();
+}
+
+func test_popover() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, over);
+    assert(ui.find("Only new").is_none());
+    ui.click("Filter");
+    kit.run(&mut ui, &mut s, over);
+    assert(s.open && ui.find("Only new").is_some());
+    ui.click("Only new");
+    kit.run(&mut ui, &mut s, over);
+    assert(s.on && s.open);
+    ui.press("escape");
+    kit.run(&mut ui, &mut s, over);
+    assert(!s.open && ui.find("Only new").is_none());
+    // open, a click on its own button closes it for good, and it opens again
+    ui.click("Filter");
+    kit.run(&mut ui, &mut s, over);
+    ui.click("Filter");
+    kit.run(&mut ui, &mut s, over);
+    assert(!s.open && ui.find("Only new").is_none());
+    ui.click("Filter");
+    kit.run(&mut ui, &mut s, over);
+    assert(s.open);
+    // the program closes it
+    s.open = false;
+    kit.run(&mut ui, &mut s, over);
+    assert(ui.find("Only new").is_none());
+    ui.click("Filter");
+    kit.run(&mut ui, &mut s, over);
+    ui.click_at(700.0, 500.0);
+    kit.run(&mut ui, &mut s, over);
+    assert(!s.open);
+}
+
+func palette(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.field("Text", &mut s.text);
+    if ui.shortcut("ctrl+k") {
+        s.open = true;
+    }
+    all = Vec.from([sealkit.command("Open file", "ctrl+o", sealkit.Icon.Open), sealkit.command("Save file"), sealkit.command("Go to line"), sealkit.command("Close window")]);
+    if let Some(k) = ui.palette(&mut s.open, &all) {
+        s.said = all[k].name.clone();
+        s.n += 1;
+    }
+}
+
+func test_palette() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    kit.run(&mut ui, &mut s, palette);
+    ui.press("ctrl+k");
+    kit.run(&mut ui, &mut s, palette);
+    assert(s.open && ui.find("Go to line").is_some());
+    ui.type_text("gtl");
+    kit.run(&mut ui, &mut s, palette);
+    assert(ui.find("Go to line").is_some() && ui.find("Save file").is_none());
+    ui.press("enter");
+    kit.run(&mut ui, &mut s, palette);
+    assert(s.said == "Go to line" && s.n == 1 && !s.open);
+    // the arrows go around, and what was typed before is gone
+    ui.press("ctrl+k");
+    kit.run(&mut ui, &mut s, palette);
+    ui.press("up");
+    kit.run(&mut ui, &mut s, palette);
+    ui.press("enter");
+    kit.run(&mut ui, &mut s, palette);
+    assert(s.said == "Close window" && s.n == 2);
+    ui.press("ctrl+k");
+    kit.run(&mut ui, &mut s, palette);
+    ui.click("Save file");
+    kit.run(&mut ui, &mut s, palette);
+    assert(s.said == "Save file" && s.n == 3 && !s.open);
+    ui.press("ctrl+k");
+    kit.run(&mut ui, &mut s, palette);
+    ui.type_text("zzz");
+    kit.run(&mut ui, &mut s, palette);
+    ui.press("enter");
+    ui.press("escape");
+    kit.run(&mut ui, &mut s, palette);
+    assert(s.n == 3 && !s.open && s.text == "");
+}
+
+func test_fits() {
+    assert(overlays.fits("Go to line", "gtl") > 0 && overlays.fits("Go to line", "ltg") < 0);
+    assert(overlays.fits("Open file", "file") > overlays.fits("Offline", "file"));
+    assert(overlays.fits("Çok güzel", "çg") > 0 && overlays.fits("abc", "") == 0);
+}
+
+// ---- tabs, crumbs, pager
+
+func pages(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column(pad: 10);
+    names = s.order.clone();
+    ui.tabs("Files", &mut s.pick, &names, closable: true);
+    if ui.closed_tab() >= 0 {
+        s.order.remove(ui.closed_tab());
+        s.count += 1;
+    }
+    k = ui.crumbs("Way", &strings(&Vec.from(["Home", "Pictures", "Seals"])));
+    if k >= 0 {
+        s.said = to_string(k);
+    }
+    ui.pager("Page", &mut s.n, 20);
+    ui.end();
+}
+
+func test_tabs_crumbs_and_pages() {
+    mut ui = sealkit.headless();
+    mut s = kit.new();
+    s.order = strings(&Vec.from(["a.txt", "b.txt", "c.txt"]));
+    kit.run(&mut ui, &mut s, pages);
+    ui.click("Close b.txt");
+    kit.run(&mut ui, &mut s, pages);
+    assert(s.order == strings(&Vec.from(["a.txt", "c.txt"])) && s.count == 1);
+    ui.click("c.txt");
+    kit.run(&mut ui, &mut s, pages);
+    assert(s.pick == 1);
+    ui.click("Pictures");
+    kit.run(&mut ui, &mut s, pages);
+    assert(s.said == "1");
+    ui.click("Page +");
+    kit.run(&mut ui, &mut s, pages);
+    assert(s.n == 1);
+    ui.click("Page 20");
+    kit.run(&mut ui, &mut s, pages);
+    assert(s.n == 19 && ui.find("Page 10").is_none());
+    ui.click("Page +");
+    kit.run(&mut ui, &mut s, pages);
+    assert(s.n == 19);
+    s.n = 500;
+    kit.run(&mut ui, &mut s, pages);
+    assert(s.n == 19);
+}
+
+// ---- choosing
+
+struct More {
+    price: (float, float) = (20.0, 60.0),
+    clock: sealkit.Clock = sealkit.Clock { hour: 23, minute: 55 },
+    many: Vec[int] = Vec.new(),
+    town: String = String.new(),
+    tags: Vec[String] = Vec.new(),
+    done: int = 0,
+}
+
+func choose(ui: &mut sealkit.Ui, m: &mut More) {
+    ui.column(pad: 10);
+    ui.slider_range("Price", &mut m.price, 0.0, 100.0, 5.0);
+    ui.time("Alarm", &mut m.clock);
+    ui.combo_many("Fish", &mut m.many, &Vec.from(["Herring", "Cod", "Squid"]), 200);
+    ui.suggest("Town", &mut m.town, &strings(&Vec.from(["Bergen", "Bodø", "Tromsø", "Trondheim"])));
+    if ui.entered() {
+        m.done += 1;
+    }
+    ui.tags("Labels", &mut m.tags, &strings(&Vec.from(["ice", "island"])));
+    ui.end();
+}
+
+func go(ui: &mut sealkit.Ui, m: &mut More) {
+    for i in 0..60 {
+        ui.frame();
+        choose(ui, m);
+        if i > 2 && !ui.is_busy() {
+            break;
+        }
+    }
+    ui.frame();
+    choose(ui, m);
+}
+
+func test_range() {
+    mut ui = sealkit.headless();
+    mut m = More {};
+    go(&mut ui, &mut m);
+    r = ui.find("Price").unwrap();
+    y = r.y + r.h / 2.0;
+    // where a price is
+    a = r.x + 9.0;
+    w = (r.w - 18.0) / 100.0;
+    ui.drag_to(sealkit.at(a + w * 20.0, y), sealkit.at(a + w * 40.0, y));
+    go(&mut ui, &mut m);
+    assert(m.price.0 == 40.0 && m.price.1 == 60.0);
+    // the lower one stops at the upper one
+    ui.drag_to(sealkit.at(a + w * 40.0, y), sealkit.at(a + w * 90.0, y));
+    go(&mut ui, &mut m);
+    assert(m.price.0 == 60.0 && m.price.1 == 60.0);
+    // a press on the free way takes the nearer one
+    ui.click_at(a + w * 80.0, y);
+    go(&mut ui, &mut m);
+    assert(m.price.0 == 60.0 && m.price.1 == 80.0);
+    ui.press("right");
+    go(&mut ui, &mut m);
+    assert(m.price.0 == 60.0 && m.price.1 == 85.0);
+    m.price.0 = 90.0;
+    go(&mut ui, &mut m);
+    assert(m.price.0 <= m.price.1);
+}
+
+func test_time() {
+    mut ui = sealkit.headless();
+    mut m = More {};
+    go(&mut ui, &mut m);
+    ui.click("Alarm");
+    go(&mut ui, &mut m);
+    ui.click(":30");
+    go(&mut ui, &mut m);
+    assert(m.clock.text() == "23:30" && ui.find(":30").is_none());
+    for _ in 0..6 {
+        ui.press("up");
+        go(&mut ui, &mut m);
+    }
+    assert(m.clock.text() == "00:00");
+    ui.press("down");
+    go(&mut ui, &mut m);
+    assert(m.clock.text() == "23:55");
+}
+
+func test_combo_many() {
+    mut ui = sealkit.headless();
+    mut m = More {};
+    go(&mut ui, &mut m);
+    ui.click("Fish");
+    go(&mut ui, &mut m);
+    ui.click("Squid");
+    go(&mut ui, &mut m);
+    ui.click("Herring");
+    go(&mut ui, &mut m);
+    assert(m.many == Vec.from([0, 2]) && ui.value_of("Fish") == "Herring, Squid");
+    ui.click("Squid");
+    go(&mut ui, &mut m);
+    ui.press("escape");
+    go(&mut ui, &mut m);
+    assert(m.many == Vec.from([0]) && ui.find("Cod").is_none());
+}
+
+func test_suggest() {
+    mut ui = sealkit.headless();
+    mut m = More {};
+    go(&mut ui, &mut m);
+    ui.click("Town");
+    ui.type_text("tro");
+    go(&mut ui, &mut m);
+    assert(ui.find("Tromsø").is_some() && ui.find("Bergen").is_none());
+    ui.press("down");
+    ui.press("down");
+    ui.press("enter");
+    go(&mut ui, &mut m);
+    assert(m.town == "Trondheim" && m.done == 0 && ui.find("Tromsø").is_none());
+    ui.press("enter");
+    go(&mut ui, &mut m);
+    assert(m.done == 1);
+    ui.press("ctrl+a");
+    ui.type_text("b");
+    go(&mut ui, &mut m);
+    ui.click("Bodø");
+    go(&mut ui, &mut m);
+    assert(m.town == "Bodø" && ui.has_focus("Town"));
+    // undo brings back what was typed
+    ui.press("ctrl+a");
+    ui.type_text("x");
+    go(&mut ui, &mut m);
+    ui.press("ctrl+z");
+    go(&mut ui, &mut m);
+    assert(m.town == "Bodø");
+}
+
+func test_tags() {
+    mut ui = sealkit.headless();
+    mut m = More {};
+    go(&mut ui, &mut m);
+    r = ui.find("Labels").unwrap();
+    ui.click_at(r.x + 30.0, r.y + r.h / 2.0);
+    ui.type_text("cold");
+    ui.press("enter");
+    go(&mut ui, &mut m);
+    ui.type_text("snow, white,");
+    go(&mut ui, &mut m);
+    assert(m.tags == strings(&Vec.from(["cold", "snow", "white"])));
+    ui.type_text("cold,");
+    go(&mut ui, &mut m);
+    assert(len(m.tags) == 3);
+    ui.press("backspace");
+    go(&mut ui, &mut m);
+    ui.click("Close cold");
+    go(&mut ui, &mut m);
+    assert(m.tags == strings(&Vec.from(["snow"])));
+}
