@@ -55,22 +55,17 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        shell: bash
-    env:
-      SDL: 3.4.22
-      SDL_TTF: 3.2.2
+        shell: msys2 {0}
     steps:
       - uses: actions/checkout@v5
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          install: mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-sdl3 mingw-w64-clang-x86_64-sdl3-ttf unzip
       - run: |
-          mkdir -p sdl && cd sdl
-          curl -fsSLO https://github.com/nili-lang/nili/releases/download/$NILI/nili-$NILI-windows-x86_64.zip
-          curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL/SDL3-devel-$SDL-VC.zip
-          curl -fsSLO https://github.com/libsdl-org/SDL_ttf/releases/download/release-$SDL_TTF/SDL3_ttf-devel-$SDL_TTF-VC.zip
-          for z in *.zip; do 7z x -y "$z" > /dev/null; done
-          mkdir lib && cp SDL3*/lib/x64/*.lib SDL3*/lib/x64/*.dll lib/
-          cygpath -w "$PWD/lib" >> "$GITHUB_PATH"
-          cygpath -w "$(dirname "$(find "$PWD" -name nili.exe | head -1)")" >> "$GITHUB_PATH"
-          cd .. && sed -i 's|^link = \[|&"-Lsdl/lib", |' nili.toml && cat nili.toml
+          curl -fsSLo /tmp/nili.zip "https://github.com/nili-lang/nili/releases/download/$NILI/nili-$NILI-windows-x86_64.zip"
+          unzip -q /tmp/nili.zip -d /tmp/nili
+          cp "$(find /tmp/nili -name nili.exe | head -1)" /clang64/bin/
       - run: sh tests/run.sh
       - run: nili run examples/gallery.nili pictures-windows
       - uses: actions/upload-artifact@v5
