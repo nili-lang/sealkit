@@ -252,7 +252,8 @@ impl System for base.Ui {
     }
 
     func set_icon(mut self, file: str) -> bool {
-        if self.icon_file == file {
+        at = self.here;
+        if self.surfaces[at].icon == file {
             return true;
         }
         ikwid {
@@ -263,7 +264,7 @@ impl System for base.Ui {
             sdl.SDL_SetWindowIcon(self.window_of(), s);
             sdl.SDL_DestroySurface(s);
         }
-        self.icon_file = String.from(file);
+        self.surfaces[at].icon = String.from(file);
         return true;
     }
 
@@ -490,6 +491,10 @@ impl System for base.Ui {
                 sdl.SDL_DestroyTray(ptr_from(self.tray_now.raw));
             }
             self.tray_now.entries.clear();
+            for p in &self.tray_now.names {
+                sdl.SDL_free(ptr_from(p));
+            }
+            self.tray_now.names.clear();
             self.tray_now.items = all;
             mut s: *sdl.SDL_Surface = ptr_from(0);
             if len(file) > 0 {
@@ -514,7 +519,9 @@ impl System for base.Ui {
                 check = item.starts_with("[ ] ") || item.starts_with("[x] ");
                 name = String.from(item.slice(if check { 4 } else { 0 }, len(item)));
                 e = sdl.SDL_InsertTrayEntryAt(menu, -1, name, if item.starts_with("[x] ") { sdl.SDL_TRAYENTRY_CHECKBOX | sdl.SDL_TRAYENTRY_CHECKED } else if check { sdl.SDL_TRAYENTRY_CHECKBOX } else { sdl.SDL_TRAYENTRY_BUTTON });
-                sdl.SDL_SetTrayEntryCallback(e, sealkit_tray, sdl.SDL_strdup(f"{self.event} {name}"));
+                told = sdl.SDL_strdup(f"{self.event} {name}");
+                self.tray_now.names.push(uint(told));
+                sdl.SDL_SetTrayEntryCallback(e, sealkit_tray, told);
                 self.tray_now.entries.insert(name.clone(), uint(e));
             }
         }

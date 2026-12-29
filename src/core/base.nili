@@ -258,6 +258,8 @@ pub struct Slide {
 }
 
 pub struct Surface {
+    // the file of its icon, so it is only read once
+    icon: String = String.new(),
     id: uint,
     window: *sdl.SDL_Window,
     renderer: *sdl.SDL_Renderer,
@@ -346,6 +348,8 @@ pub struct TrayNow {
     raw: uint = 0,
     items: String,
     entries: Map[String, uint],
+    // the names the callbacks got
+    names: Vec[uint] = Vec.new(),
 }
 
 pub struct Ui {
@@ -385,7 +389,6 @@ pub struct Ui {
     // what file dialogs and the tray said, each one with a name in front
     answers: Vec[String],
     tray_now: TrayNow,
-    icon_file: String,
     // shift and ctrl in a window for tests
     held_shift: bool = false,
     held_ctrl: bool = false,
@@ -548,7 +551,6 @@ pub func make(headless: bool) -> Ui {
             tree_rows: Map.new(),
             answers: Vec.new(),
             tray_now: TrayNow { items: String.new(), entries: Map.new() },
-            icon_file: String.new(),
             cursors: Vec.new(),
             drag: String.new(),
         };
