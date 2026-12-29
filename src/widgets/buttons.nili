@@ -1,0 +1,202 @@
+// buttons, checks, switches and radios
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.native.access;
+import src.native.sdl;
+
+pub trait Buttons {}
+
+impl Buttons for base.Ui {
+    // true in the frame it was clicked in, or enter or space was pressed on it
+    func button(mut self, text: str, kind: base.Kind = base.Kind.Normal, icon: icons.Icon = icons.Icon.None, width: int = 0, grow: int = 0, small: bool = false) -> bool {
+        id = self.id_of(text);
+        d = self.did(id);
+        t = self.theme;
+        off = self.is_disabled();
+        see = if off { 0.5 } else { 1.0 };
+        warm = self.slide(id, if d.down { 1.0 } else if d.hover { 0.55 } else { 0.0 }, 20.0);
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+        }
+        // darker on light, lighter on dark, so it always reads as pressed
+        push = if t.dark { draw.rgb(0xffffff) } else { draw.rgb(0x000000) };
+        mut back = match kind {
+            base.Kind.Normal => draw.mix(t.panel, t.text, 0.04 + warm * 0.08),
+            base.Kind.Primary => draw.mix(t.accent, push, warm * 0.18),
+            base.Kind.Danger => draw.mix(t.danger, push, warm * 0.18),
+            base.Kind.Ghost => t.text.fade(warm * 0.12),
+        };
+        ink = match kind {
+            base.Kind.Primary => t.on_accent,
+            base.Kind.Danger => if t.dark { draw.rgb(0x2b0508) } else { draw.rgb(0xffffff) },
+            _ => t.text,
+        };
+        back = back.fade(see);
+        high = if small { t.control - 8.0 } else { t.control };
+        name = if len(self.next.name) > 0 { self.next.name.clone() } else { String.from(text) };
+        i = self.open(base.Node {
+            id, dir: base.Dir.Row, gap: 7.0, pad_x: if len(text) == 0 { 0.0 } else if small { 10.0 } else { 15.0 }, align_: base.Align.Center, justify: base.Align.Center, fix_h: high,
+            fix_w: if width > 0 { float(width) } else if len(text) == 0 { high } else { -1.0 }, grow: float(grow), back, edge: if kind == base.Kind.Normal { t.line.fade(see) } else { draw.Color {} }, radius: t.radius,
+            hit: true, focusable: true, press: true,
+        });
+        mut said = access.info(access.Role.Button, name);
+        said.disabled = off;
+        self.say(i, said);
+        if icon != icons.Icon.None {
+            size = if small { 15.0 } else { 18.0 };
+            k = self.add(base.Node { fix_w: size, fix_h: size });
+            self.draw_on(k, base.Shape.Icon(icon, base.px(0.0), base.px(0.0), size, ink.fade(see)));
+        }
+        if len(text) > 0 {
+            mut w = self.words_of(text, 500, ink.fade(see), if small { t.size - 1.5 } else { t.size });
+            w.color = ink.fade(see);
+            self.words_node(w, base.Node {});
+        }
+        self.end();
+        return d.clicked;
+    }
+
+    // the name is for the tip and for screen readers, a button without one says nothing to them
+    // one of the places in a program, for a list of them at the side. on is the one that is open
+    func nav(mut self, text: str, on: bool, icon: icons.Icon = icons.Icon.None) -> bool {
+        id = self.id_of(text);
+        d = self.did(id);
+        t = self.theme;
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+        }
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 10.0, pad_x: 10.0, fix_h: t.control, fill: true, align_: base.Align.Center, radius: t.radius, hit: true, focusable: true, press: true, back: if on { draw.mix(t.panel, t.accent, 0.16) } else { self.over_color(&d) } });
+        mut said = access.info(access.Role.Tab, text);
+        said.selected = if on { 1 } else { 0 };
+        self.say(i, said);
+        if icon != icons.Icon.None {
+            self.icon(icon, 18, if on { base.Tone.Accent } else { base.Tone.Quiet });
+        }
+        self.words_node(self.words_of(text, if on { 600 } else { 500 }, t.text), base.Node { grow: 1.0 });
+        self.end();
+        return d.clicked && !on;
+    }
+
+    func icon_button(mut self, icon: icons.Icon, name: str, kind: base.Kind = base.Kind.Ghost, small: bool = false) -> bool {
+        if len(self.next.tip) == 0 {
+            self.next.tip = String.from(name);
+        }
+        if len(self.next.key) == 0 {
+            self.next.key = String.from(name);
+        }
+        self.next.name = String.from(name);
+        return self.button("", kind, icon, small: small);
+    }
+
+    func mark(mut self, text: str, role: access.Role, on: bool, half: bool = false) -> (uint, base.Did) {
+        id = self.id_of(text);
+        d = self.did(id);
+        t = self.theme;
+        see = if self.is_disabled() { 0.5 } else { 1.0 };
+        lit = self.slide(id, if on || half { 1.0 } else { 0.0 }, 22.0);
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+        }
+        name = if len(self.next.name) > 0 { self.next.name.clone() } else { String.from(text) };
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 9.0, align_: base.Align.Center, min_h: t.control - 6.0, hit: true, focusable: true, press: true, radius: 5.0 });
+        mut said = access.info(role, name);
+        said.checked = if half { 2 } else if on { 1 } else { 0 };
+        self.say(i, said);
+        edge = if d.hover { t.accent } else { draw.mix(t.line, t.quiet, 0.55) };
+        if role == access.Role.Switch {
+            k = self.add(base.Node { fix_w: 38.0, fix_h: 22.0, back: draw.mix(draw.mix(t.line, t.quiet, 0.45), t.accent, lit).fade(see), radius: 11.0 });
+            self.draw_on(k, base.Shape.Box(base.px(3.0 + 16.0 * lit), base.px(3.0), base.px(16.0), base.px(16.0), 8.0, if t.dark { draw.mix(t.text, t.on_accent, lit) } else { draw.rgb(0xffffff) }));
+        } else if role == access.Role.Radio {
+            k = self.add(base.Node { fix_w: 20.0, fix_h: 20.0, back: t.panel, edge: draw.mix(edge, t.accent, lit).fade(see), radius: 10.0 });
+            size = 10.0 * lit;
+            self.draw_on(k, base.Shape.Box(base.px(10.0 - size / 2.0), base.px(10.0 - size / 2.0), base.px(size), base.px(size), size / 2.0, t.accent.fade(see)));
+        } else {
+            k = self.add(base.Node { fix_w: 20.0, fix_h: 20.0, back: draw.mix(t.panel, t.accent, lit).fade(see), edge: draw.mix(edge, t.accent, lit).fade(see), radius: 5.0 });
+            if on || half {
+                self.draw_on(k, base.Shape.Icon(if half { icons.Icon.Minus } else { icons.Icon.Check }, base.px(2.0), base.px(2.0), 16.0, t.on_accent.fade(lit)));
+            }
+        }
+        if len(text) > 0 {
+            self.words_node(self.words_of(text, 400, t.text, 0.0, true), base.Node {});
+        }
+        self.end();
+        return (id, d);
+    }
+
+    // true when it was changed
+    func check(mut self, text: str, on: &mut bool, half: bool = false) -> bool {
+        r = self.mark(text, access.Role.Check, *on, half);
+        if r.1.clicked {
+            *on = !*on;
+            self.again = 2;
+        }
+        return r.1.clicked;
+    }
+
+    func toggle(mut self, text: str, on: &mut bool) -> bool {
+        r = self.mark(text, access.Role.Switch, *on);
+        if r.1.clicked {
+            *on = !*on;
+            self.again = 2;
+        }
+        return r.1.clicked;
+    }
+
+    // picks one of several: a radio for each value, all with the same variable
+    func radio(mut self, text: str, picked: &mut int, value: int) -> bool {
+        r = self.mark(text, access.Role.Radio, *picked == value);
+        change = r.1.clicked && *picked != value;
+        if change {
+            *picked = value;
+            self.again = 2;
+        }
+        return change;
+    }
+
+    // a few choices in one bar
+    func choice(mut self, name: str, picked: &mut int, options: &Vec[str], grow: int = 0) -> bool {
+        id = self.id_of(name);
+        t = self.theme;
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 2.0, pad_x: 3.0, pad_y: 3.0, back: draw.mix(t.sunken, t.text, 0.05), radius: t.radius, grow: float(grow), align_: base.Align.Center });
+        self.say(i, access.info(access.Role.RadioGroup, name));
+        mut change = false;
+        n = len(options);
+        for k, o in options {
+            one = fonts.hash_int(id, k + 1);
+            d = self.did(one);
+            on = *picked == k;
+            if d.clicked && !on {
+                *picked = k;
+                change = true;
+            }
+            if d.focus && n > 0 {
+                to = if self.take_key(sdl.SDLK_RIGHT) { (k + 1) % n } else if self.take_key(sdl.SDLK_LEFT) { (k + n - 1) % n } else { k };
+                if to != k {
+                    *picked = to;
+                    change = true;
+                    self.want_focus = fonts.hash_int(id, to + 1);
+                }
+            }
+            lit = self.slide(one, if on { 1.0 } else { 0.0 }, 20.0);
+            if d.hover {
+                self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+            }
+            // tab goes to the picked one, the arrows to the others
+            j = self.open(base.Node { id: one, dir: base.Dir.Row, justify: base.Align.Center, align_: base.Align.Center, pad_x: 12.0, fix_h: t.control - 8.0, grow: if grow > 0 { 1.0 } else { 0.0 }, hit: true, focusable: on, press: true, radius: t.radius - 2.0, back: if t.dark { t.raised.fade(lit) } else { t.panel.fade(lit) }, edge: t.line.fade(lit) });
+            mut said = access.info(access.Role.Radio, o);
+            said.checked = if on { 1 } else { 0 };
+            said.place = k;
+            said.count = n;
+            self.say(j, said);
+            self.words_node(self.words_of(o, if on { 600 } else { 500 }, if on { t.text } else { t.quiet }, t.size - 1.0), base.Node {});
+            self.end();
+        }
+        self.end();
+        if change {
+            self.again = 2;
+        }
+        return change;
+    }
+}

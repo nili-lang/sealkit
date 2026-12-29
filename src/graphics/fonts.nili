@@ -1,7 +1,7 @@
 // finds the fonts of the system, and keeps the texts that were laid out
-import draw;
-import edit;
-import sdl;
+import src.graphics.draw;
+import src.core.edit;
+import src.native.sdl;
 import std.fs;
 
 pub enum Face {

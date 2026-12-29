@@ -1,15 +1,14 @@
 // picking out of many: a list that opens, a calendar, a color
-import access;
-import base;
-import draw;
-import fields;
-import fonts;
-import icons;
-import menus;
-import sdl;
+import src.native.access;
+import src.core.base;
+import src.graphics.draw;
+import src.widgets.fields;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.widgets.menus;
+import src.native.sdl;
 import std.math;
 import std.time;
-import widgets;
 
 pub trait Picks {}
 
@@ -134,7 +133,7 @@ impl Picks for base.Ui {
         said.expanded = if self.popup_open(panel) { 1 } else { 0 };
         self.say(i, said);
         self.words_node(self.words_of(shown, 400, if *picked >= 0 { t.text } else { t.quiet }), base.Node { grow: 1.0 });
-        self.icon(icons.Icon.Down, 15, widgets.Tone.Quiet);
+        self.icon(icons.Icon.Down, 15, base.Tone.Quiet);
         self.end();
         if self.popup_open(panel) {
             self.panel(panel, base.Node { anchor: i, match_width: true, pad_x: 5.0, pad_y: 5.0, gap: 4.0, max_h: 340.0 }, access.Role.List, name);
@@ -187,7 +186,7 @@ impl Picks for base.Ui {
                 option.count = len(seen);
                 self.say(m, option);
                 self.words_node(self.words_of(options[k].as_text(), if on { 600 } else { 400 }, t.text), base.Node { grow: 1.0 });
-                self.icon(if on { icons.Icon.Check } else { icons.Icon.None }, 15, widgets.Tone.Accent);
+                self.icon(if on { icons.Icon.Check } else { icons.Icon.None }, 15, base.Tone.Accent);
                 self.end();
                 if j == at && (moved || (on && !self.spot_of.contains(one))) {
                     self.reveal = one;
@@ -198,7 +197,7 @@ impl Picks for base.Ui {
             }
             if len(seen) == 0 {
                 empty = self.words.nothing.clone();
-                self.label(empty, tone: widgets.Tone.Quiet);
+                self.label(empty, tone: base.Tone.Quiet);
             }
             self.end();
             self.end();
@@ -241,7 +240,7 @@ impl Picks for base.Ui {
         mut said = access.info(access.Role.Date, name, shown);
         said.popup = true;
         self.say(i, said);
-        self.icon(icons.Icon.Calendar, 16, widgets.Tone.Quiet);
+        self.icon(icons.Icon.Calendar, 16, base.Tone.Quiet);
         self.words_node(self.words_of(shown, 400, t.text), base.Node { grow: 1.0 });
         self.end();
         if self.popup_open(panel) {
@@ -292,7 +291,7 @@ impl Picks for base.Ui {
             }
             self.end();
             word = self.words.today.clone();
-            if self.button(word, widgets.Kind.Ghost, small: true) {
+            if self.button(word, base.Kind.Ghost, small: true) {
                 *value = now;
                 self.hide_popup(panel);
             }

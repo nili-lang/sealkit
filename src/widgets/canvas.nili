@@ -1,0 +1,81 @@
+// drawing by hand
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.icons;
+import src.native.access;
+
+pub trait Canvas {}
+
+impl Canvas for base.Ui {
+    func canvas(mut self, name: str, width: int = 0, height: int = 160, grow: int = 0, look: base.Look = base.Look.Plain) -> draw.Rect {
+        mut n = self.box_node(name, base.Dir.Stack, 0, 0, look);
+        id = n.id;
+        n.fix_w = base.or_none(width);
+        n.fix_h = if grow > 0 { -1.0 } else { float(height) };
+        n.min_h = float(height);
+        n.grow = float(grow);
+        n.fill = true;
+        n.hit = true;
+        n.clip = true;
+        i = self.add(n);
+        self.pen = i;
+        self.say(i, access.info(access.Role.Canvas, name));
+        r = self.rect_of(id);
+        w = if r.w > 0.0 { r.w } else if width > 0 { float(width) } else { 200.0 };
+        return draw.Rect { x: 0.0, y: 0.0, w: w, h: if r.h > 0.0 { r.h } else { float(height) } };
+    }
+
+    func pen_at(&self) -> int {
+        if self.pen < 0 || self.pen >= len(self.nodes) {
+            panic("drawing needs a ui.canvas() before it");
+        }
+        return self.pen;
+    }
+
+    func draw_line(mut self, points: &Vec[draw.Point], width: float = 2.0, color: Option[draw.Color] = None, closed: bool = false) {
+        c = color.unwrap_or(self.theme.accent);
+        i = self.pen_at();
+        self.draw_on(i, base.Shape.Line(points.clone(), width, c, closed));
+    }
+
+    func draw_shape(mut self, points: &Vec[draw.Point], color: Option[draw.Color] = None) {
+        c = color.unwrap_or(self.theme.accent);
+        i = self.pen_at();
+        self.draw_on(i, base.Shape.Fill(points.clone(), c));
+    }
+
+    func draw_rect(mut self, x: float, y: float, w: float, h: float, color: Option[draw.Color] = None, radius: float = 0.0, border: float = 0.0) {
+        c = color.unwrap_or(self.theme.accent);
+        i = self.pen_at();
+        if border > 0.0 {
+            self.draw_on(i, base.Shape.Edge(base.px(x), base.px(y), base.px(w), base.px(h), radius, border, c));
+        } else {
+            self.draw_on(i, base.Shape.Box(base.px(x), base.px(y), base.px(w), base.px(h), radius, c));
+        }
+    }
+
+    func draw_circle(mut self, x: float, y: float, radius: float, color: Option[draw.Color] = None, border: float = 0.0) {
+        self.draw_rect(x - radius, y - radius, radius * 2.0, radius * 2.0, color, radius, border);
+    }
+
+    // angles like on a clock, 0 is to the right
+    func draw_arc(mut self, x: float, y: float, radius: float, from: float, to: float, width: float = 2.0, color: Option[draw.Color] = None) {
+        c = color.unwrap_or(self.theme.accent);
+        i = self.pen_at();
+        self.draw_on(i, base.Shape.Arc(x, y, radius, from, to, width, c));
+    }
+
+    func draw_text(mut self, text: str, x: float, y: float, size: int = 0, weight: int = 400, color: Option[draw.Color] = None, align: base.Align = base.Align.Start) {
+        c = color.unwrap_or(self.theme.text);
+        i = self.pen_at();
+        t = self.lay(text, if size > 0 { float(size) } else { self.theme.size }, weight);
+        dx = if align == base.Align.Center { t.w / 2.0 } else if align == base.Align.End { t.w } else { 0.0 };
+        self.draw_on(i, base.Shape.Text(t, base.px(x - dx), base.px(y), c));
+    }
+
+    func draw_icon(mut self, icon: icons.Icon, x: float, y: float, size: int = 24, color: Option[draw.Color] = None) {
+        c = color.unwrap_or(self.theme.text);
+        i = self.pen_at();
+        self.draw_on(i, base.Shape.Icon(icon, base.px(x), base.px(y), float(size), c));
+    }
+}

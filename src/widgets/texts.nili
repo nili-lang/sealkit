@@ -1,0 +1,105 @@
+// labels, headings, links, badges and icons
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.native.access;
+import src.native.sdl;
+
+pub trait Texts {}
+
+impl Texts for base.Ui {
+    func over_color(&self, d: &base.Did) -> draw.Color {
+        return if d.down { self.theme.text.fade(0.12) } else if d.hover { self.theme.text.fade(0.07) } else { draw.Color {} };
+    }
+
+    func words_of(&self, text: str, weight: int, color: draw.Color, size: float = 0.0, wrap: bool = false) -> base.Words {
+        return base.Words {
+            text: String.from(text), size: if size > 0.0 { size } else { self.theme.size }, weight, face: fonts.Face.Text,
+            color: if self.is_disabled() { color.fade(0.5) } else { color }, wrap, side: 0,
+        };
+    }
+
+    func tone(&self, t: base.Tone) -> draw.Color {
+        return match t {
+            base.Tone.Normal => self.theme.text,
+            base.Tone.Quiet => self.theme.quiet,
+            base.Tone.Accent => self.theme.accent,
+            base.Tone.Good => self.theme.good,
+            base.Tone.Warning => self.theme.warning,
+            base.Tone.Danger => self.theme.danger,
+        };
+    }
+
+    // a text. it breaks into lines unless wrap is false, then it ends in three dots
+    func label(mut self, text: str, size: int = 0, weight: int = 400, tone: base.Tone = base.Tone.Normal, wrap: bool = true, grow: int = 0, align: base.Align = base.Align.Start) {
+        mut w = self.words_of(text, weight, self.tone(tone), float(size), wrap);
+        w.side = if align == base.Align.Center { 1 } else if align == base.Align.End { 2 } else { 0 };
+        id = self.id_of(text);
+        i = self.words_node(w, base.Node { id, grow: float(grow), fill: align != base.Align.Start });
+        self.say(i, access.info(access.Role.Text, text));
+    }
+
+    // 1 is the biggest
+    func heading(mut self, text: str, level: int = 1) {
+        size = self.theme.size * (if level == 1 { 1.75 } else if level == 2 { 1.35 } else { 1.12 });
+        id = self.id_of(text);
+        i = self.words_node(self.words_of(text, if level == 1 { 700 } else { 600 }, self.theme.text, size, true), base.Node { id });
+        mut said = access.info(access.Role.Heading, text);
+        said.level = level;
+        self.say(i, said);
+    }
+
+    func code(mut self, text: str) {
+        mut w = self.words_of(text, 400, self.theme.text, self.theme.size - 1.0, true);
+        w.face = fonts.Face.Mono;
+        id = self.id_of(text);
+        i = self.words_node(w, base.Node { id, back: self.theme.sunken, radius: 6.0, pad_x: 10.0, pad_y: 7.0 });
+        self.say(i, access.info(access.Role.Text, text));
+    }
+
+    // opens the address when there is one. true when it was clicked
+    func link(mut self, text: str, address: str = "") -> bool {
+        id = self.id_of(text);
+        d = self.did(id);
+        i = self.words_node(self.words_of(text, 500, self.theme.accent), base.Node { id, hit: true, focusable: true, press: true, radius: 3.0 });
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+            self.draw_on(i, base.Shape.Box(base.px(0.0), base.part(1.0, -2.0), base.part(1.0), base.px(1.0), 0.0, self.theme.accent));
+        }
+        self.say(i, access.info(access.Role.Link, text));
+        if d.clicked && len(address) > 0 {
+            ikwid {
+                sdl.SDL_OpenURL(address);
+            }
+        }
+        return d.clicked;
+    }
+
+    func badge(mut self, text: str, tone: base.Tone = base.Tone.Accent) {
+        c = self.tone(tone);
+        id = self.id_of(text);
+        i = self.words_node(self.words_of(text, 600, c, self.theme.size - 3.0), base.Node { id, back: c.fade(0.15), radius: 20.0, pad_x: 9.0, pad_y: 3.0 });
+        self.say(i, access.info(access.Role.Text, text));
+    }
+
+    // a sentence with an icon that stands out: a hint, a warning, what went wrong
+    func note(mut self, text: str, tone: base.Tone = base.Tone.Accent) {
+        c = self.tone(tone);
+        id = self.id_of(text);
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 10.0, pad_x: 12.0, pad_y: 10.0, fill: true, radius: self.theme.radius, back: c.fade(0.12), align_: base.Align.Center });
+        mut said = access.info(access.Role.Status, text);
+        said.live = tone == base.Tone.Danger;
+        self.say(i, said);
+        self.icon(match tone { base.Tone.Good => icons.Icon.Check, base.Tone.Warning => icons.Icon.Warning, base.Tone.Danger => icons.Icon.Error, _ => icons.Icon.Info }, tone: tone);
+        self.words_node(self.words_of(text, 400, self.theme.text, 0.0, true), base.Node { grow: 1.0 });
+        self.end();
+    }
+
+    func icon(mut self, icon: icons.Icon, size: int = 18, tone: base.Tone = base.Tone.Normal) {
+        i = self.add(base.Node { fix_w: float(size), fix_h: float(size) });
+        c = self.tone(tone);
+        see = if self.is_disabled() { 0.5 } else { 1.0 };
+        self.draw_on(i, base.Shape.Icon(icon, base.px(0.0), base.px(0.0), float(size), c.fade(see)));
+    }
+}

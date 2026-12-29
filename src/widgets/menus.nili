@@ -1,12 +1,11 @@
 // what opens on top: menus, lists to pick from, dialogs, dates, colors, and short messages
-import access;
-import base;
-import draw;
-import fonts;
-import icons;
-import sdl;
-import testing;
-import widgets;
+import src.native.access;
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.native.sdl;
+import src.testing;
 
 pub trait Menus {}
 
@@ -153,7 +152,7 @@ impl Menus for base.Ui {
     }
 
     // a button that opens a menu
-    func menu_button(mut self, text: str, icon: icons.Icon = icons.Icon.None, kind: widgets.Kind = widgets.Kind.Normal) -> bool {
+    func menu_button(mut self, text: str, icon: icons.Icon = icons.Icon.None, kind: base.Kind = base.Kind.Normal) -> bool {
         clicked = if len(text) > 0 { self.button(text, kind, icon) } else { self.icon_button(icon, "Menu", kind) };
         i = self.last;
         id = self.nodes[i].id;
@@ -206,7 +205,7 @@ impl Menus for base.Ui {
         return true;
     }
 
-    func menu_row(mut self, text: str, keys: str, icon: icons.Icon, checked: int, sub: bool, tone: widgets.Tone) -> (uint, int, base.Did) {
+    func menu_row(mut self, text: str, keys: str, icon: icons.Icon, checked: int, sub: bool, tone: base.Tone) -> (uint, int, base.Did) {
         id = self.id_of(text);
         d = self.did(id);
         off = self.is_disabled();
@@ -218,9 +217,9 @@ impl Menus for base.Ui {
         said.disabled = off;
         self.say(i, said);
         if checked >= 0 {
-            self.icon(if checked == 1 { icons.Icon.Check } else { icons.Icon.None }, 16, widgets.Tone.Accent);
+            self.icon(if checked == 1 { icons.Icon.Check } else { icons.Icon.None }, 16, base.Tone.Accent);
         } else if icon != icons.Icon.None {
-            self.icon(icon, 16, if tone == widgets.Tone.Normal { widgets.Tone.Quiet } else { tone });
+            self.icon(icon, 16, if tone == base.Tone.Normal { base.Tone.Quiet } else { tone });
         }
         self.words_node(self.words_of(text, 400, ink), base.Node {});
         self.push();
@@ -237,7 +236,7 @@ impl Menus for base.Ui {
     }
 
     // true when it was picked, and the menu closes. keys is only shown, ask for them with ui.shortcut
-    func menu_item(mut self, text: str, keys: str = "", icon: icons.Icon = icons.Icon.None, checked: int = -1, tone: widgets.Tone = widgets.Tone.Normal) -> bool {
+    func menu_item(mut self, text: str, keys: str = "", icon: icons.Icon = icons.Icon.None, checked: int = -1, tone: base.Tone = base.Tone.Normal) -> bool {
         r = self.menu_row(text, keys, icon, checked, false, tone);
         if r.2.clicked {
             depth = self.menu_depth();
@@ -269,7 +268,7 @@ impl Menus for base.Ui {
 
     // a menu in a menu
     func submenu(mut self, text: str, icon: icons.Icon = icons.Icon.None) -> bool {
-        r = self.menu_row(text, "", icon, -1, true, widgets.Tone.Normal);
+        r = self.menu_row(text, "", icon, -1, true, base.Tone.Normal);
         panel = fonts.hash_int(r.0, 1);
         depth = self.nodes[r.1].depth;
         if (r.2.hover || r.2.clicked || (r.2.focus && self.take_key(sdl.SDLK_RIGHT))) && !self.popup_open(panel) {
@@ -392,14 +391,14 @@ impl Menus for base.Ui {
         mut answer: Option[bool] = None;
         was = *open;
         if self.dialog(title, open, 400) {
-            self.label(text, tone: widgets.Tone.Quiet);
+            self.label(text, tone: base.Tone.Quiet);
             self.row(justify: base.Align.End);
             no = self.words.cancel.clone();
             ok = if len(yes) > 0 { String.from(yes) } else { self.words.ok.clone() };
             if self.button(no) {
                 *open = false;
             }
-            if self.button(ok, if danger { widgets.Kind.Danger } else { widgets.Kind.Primary }) || self.shortcut("enter") {
+            if self.button(ok, if danger { base.Kind.Danger } else { base.Kind.Primary }) || self.shortcut("enter") {
                 *open = false;
                 answer = Some(true);
             }
@@ -413,8 +412,8 @@ impl Menus for base.Ui {
     }
 
     // a short message in the corner that goes away
-    func toast(mut self, text: str, tone: widgets.Tone = widgets.Tone.Normal, ms: int = 4000) {
-        kind = match tone { widgets.Tone.Good => 1, widgets.Tone.Danger => 2, _ => 0 };
+    func toast(mut self, text: str, tone: base.Tone = base.Tone.Normal, ms: int = 4000) {
+        kind = match tone { base.Tone.Good => 1, base.Tone.Danger => 2, _ => 0 };
         self.toasts.push(base.Toast { text: String.from(text), until: self.now + ms, kind });
         self.again = 2;
     }

@@ -1,0 +1,127 @@
+// sliders, and how far something is
+import src.core.base;
+import src.graphics.draw;
+import src.native.access;
+import src.native.sdl;
+import std.math;
+
+pub trait Sliders {}
+
+impl Sliders for base.Ui {
+    func slider(mut self, name: str, value: &mut float, low: float, high: float, step: float = 0.0, width: int = 0) -> bool {
+        id = self.id_of(name);
+        d = self.did(id);
+        t = self.theme;
+        old = *value;
+        by = if step > 0.0 { step } else { (high - low) / 100.0 };
+        r = self.rect_of(id);
+        if d.down && r.w > 20.0 {
+            part = ((self.mouse_x - r.x - 9.0) / (r.w - 18.0)).clamp(0.0, 1.0);
+            *value = low + (high - low) * part;
+        }
+        if d.focus {
+            if self.take_key(sdl.SDLK_RIGHT) || self.take_key(sdl.SDLK_UP) {
+                *value += by;
+            } else if self.take_key(sdl.SDLK_LEFT) || self.take_key(sdl.SDLK_DOWN) {
+                *value -= by;
+            } else if self.take_key(sdl.SDLK_PAGEUP) {
+                *value += by * 10.0;
+            } else if self.take_key(sdl.SDLK_PAGEDOWN) {
+                *value -= by * 10.0;
+            } else if self.take_key(sdl.SDLK_HOME) {
+                *value = low;
+            } else if self.take_key(sdl.SDLK_END) {
+                *value = high;
+            }
+        }
+        self.asked_number(id, value, by);
+        if step > 0.0 && *value != old {
+            *value = low + math.round((*value - low) / step) * step;
+        }
+        * value = value.clamp(low, high);
+        part = if high > low { ((*value - low) / (high - low)).clamp(0.0, 1.0) } else { 0.0 };
+        see = if self.is_disabled() { 0.5 } else { 1.0 };
+        grown = self.slide(id, if d.down { 1.0 } else if d.hover { 0.5 } else { 0.0 });
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+        }
+        said_name = if len(self.next.name) > 0 { self.next.name.clone() } else { String.from(name) };
+        i = self.add(base.Node { id, fix_h: 26.0, fix_w: base.or_none(width), min_w: 80.0, grow: 1.0, fill: true, hit: true, focusable: true, radius: 6.0 });
+        // the track, what is filled, and the knob
+        self.draw_on(i, base.Shape.Box(base.px(0.0), base.px(10.5), base.part(1.0), base.px(5.0), 2.5, draw.mix(t.line, t.quiet, 0.2).fade(see)));
+        self.draw_on(i, base.Shape.Box(base.px(0.0), base.px(10.5), base.part(part, 9.0 - 18.0 * part), base.px(5.0), 2.5, t.accent.fade(see)));
+        size = 16.0 + 3.0 * grown;
+        self.draw_on(i, base.Shape.Box(base.part(part, 9.0 - 18.0 * part - size / 2.0), base.px(13.0 - size / 2.0), base.px(size), base.px(size), size / 2.0, t.accent));
+        self.draw_on(i, base.Shape.Box(base.part(part, 9.0 - 18.0 * part - size / 2.0 + 3.0), base.px(16.0 - size / 2.0), base.px(size - 6.0), base.px(size - 6.0), size / 2.0 - 3.0, t.panel));
+        mut said = access.info(access.Role.Slider, said_name);
+        said.numeric = true;
+        said.now = *value;
+        said.low = low;
+        said.high = high;
+        self.say(i, said);
+        if *value != old {
+            self.again = 2;
+        }
+        return *value != old;
+    }
+
+    func slider_int(mut self, name: str, value: &mut int, low: int, high: int, step: int = 1, width: int = 0) -> bool {
+        mut x = float(*value);
+        self.slider(name, &mut x, float(low), float(high), float(step), width);
+        n = int(math.round(x));
+        change = n != *value;
+        *value = n;
+        return change;
+    }
+
+    // a screen reader can set a number too
+    func asked_number(mut self, id: uint, value: &mut float, by: float) {
+        if self.acted != id {
+            return;
+        }
+        if self.act_code == 7 {
+            *value += by;
+        } else if self.act_code == 6 {
+            *value -= by;
+        } else if self.act_code == 20 {
+            *value = if let Some(n) = parse_float(self.act_text) { n } else { self.act_number };
+        }
+    }
+
+    // part goes from 0 to 1, below 0 when nobody knows how long it takes
+    func progress(mut self, name: str, part: float, width: int = 0) {
+        id = self.id_of(name);
+        t = self.theme;
+        i = self.add(base.Node { id, fix_h: 8.0, fix_w: base.or_none(width), min_w: 60.0, grow: 1.0, fill: true, clip: true, radius: 4.0, back: draw.mix(t.line, t.quiet, 0.12) });
+        mut said = access.info(access.Role.Progress, name);
+        if part < 0.0 {
+            // goes from side to side
+            x = (math.sin(float(self.now % 100000) / 420.0) + 1.0) / 2.0;
+            self.draw_on(i, base.Shape.Box(base.part(x * 0.7), base.px(0.0), base.part(0.3), base.part(1.0), 4.0, t.accent));
+            self.busy();
+        } else {
+            now = self.slide(id, part.clamp(0.0, 1.0), 10.0);
+            if now > 0.0 {
+                self.draw_on(i, base.Shape.Box(base.px(0.0), base.px(0.0), base.part(now), base.part(1.0), 4.0, t.accent));
+            }
+            said.numeric = true;
+            said.read_only = true;
+            said.now = math.round(part * 100.0);
+            said.high = 100.0;
+        }
+        self.say(i, said);
+    }
+
+    func spinner(mut self, name: str = "Loading", size: int = 22) {
+        id = self.id_of(name);
+        i = self.add(base.Node { id, fix_w: float(size), fix_h: float(size) });
+        a = float(self.now % 100000) / 160.0;
+        r = float(size) / 2.0;
+        self.draw_on(i, base.Shape.Arc(r, r, r - 2.0, 0.0, math.TAU, 2.5, self.theme.line));
+        self.draw_on(i, base.Shape.Arc(r, r, r - 2.0, a, a + 1.7, 2.5, self.theme.accent));
+        mut said = access.info(access.Role.Progress, name);
+        said.live = true;
+        self.say(i, said);
+        self.wake_in(30);
+    }
+}

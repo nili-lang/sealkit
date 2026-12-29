@@ -1,11 +1,11 @@
 // what the system does for a program: windows, file dialogs, the tray, links
-import base;
-import draw;
-import fonts;
-import icons;
-import sdl;
-import theme;
-import widgets;
+import src.core.base;
+import src.core.language;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.native.sdl;
+import src.graphics.theme;
 
 pub trait System {}
 
@@ -218,8 +218,8 @@ impl System for base.Ui {
     // the words sealkit has itself: "en" or "tr". for others fill ui.words
     func set_language(mut self, code: str) -> bool {
         match code {
-            "en" => { self.words = base.english(); }
-            "tr" => { self.words = base.turkish(); }
+            "en" => { self.words = language.english(); }
+            "tr" => { self.words = language.turkish(); }
             _ => { return false; }
         }
         self.again = 2;

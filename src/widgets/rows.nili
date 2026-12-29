@@ -1,12 +1,10 @@
 // many rows: lists, tables and trees. only the rows that are seen are built, so a million of them is fine
-import access;
-import base;
-import draw;
-import fonts;
-import icons;
-import sdl;
-import std.math;
-import widgets;
+import src.native.access;
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.native.sdl;
 
 pub trait Data {}
 
@@ -342,7 +340,7 @@ impl Data for base.Ui {
             self.say(i, said);
             self.words_node(self.words_of(columns[k].title, 600, t.quiet, t.size - 1.0), base.Node {});
             if table.by == k {
-                self.icon(if table.down { icons.Icon.Down } else { icons.Icon.Up }, 13, widgets.Tone.Accent);
+                self.icon(if table.down { icons.Icon.Down } else { icons.Icon.Up }, 13, base.Tone.Accent);
             }
             // the right edge changes the width
             grip = fonts.hash_int(id, 300 + k);
@@ -392,7 +390,7 @@ impl Data for base.Ui {
         self.draw_on(i, base.Shape.Box(base.px(0.0), base.part(1.0, -1.0), base.part(1.0), base.px(1.0), 0.0, self.theme.line.fade(0.5)));
     }
 
-    func cell(mut self, text: str, tone: widgets.Tone = widgets.Tone.Normal, weight: int = 400) {
+    func cell(mut self, text: str, tone: base.Tone = base.Tone.Normal, weight: int = 400) {
         side = self.cell_open();
         k = self.nodes[self.top()].said;
         self.said[k].label = String.from(text);
@@ -566,7 +564,7 @@ impl Data for base.Ui {
             self.space(16);
         }
         if icon != icons.Icon.None {
-            self.icon(icon, 16, widgets.Tone.Quiet);
+            self.icon(icon, 16, base.Tone.Quiet);
         }
         self.words_node(self.words_of(name, if on { 600 } else { 400 }, t.text), base.Node { grow: 1.0 });
         self.end();

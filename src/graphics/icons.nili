@@ -1,5 +1,5 @@
 // icons made of lines, on a square of 24
-import draw;
+import src.graphics.draw;
 import std.math;
 
 pub enum Icon {

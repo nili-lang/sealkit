@@ -1,0 +1,101 @@
+// pictures from files and from the program
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.native.access;
+import src.native.sdl;
+
+pub trait Pictures {}
+
+impl Pictures for base.Ui {
+    func picture(mut self, file: str) -> Option[base.Picture] {
+        key = f"{self.surfaces[self.here].id} {file}";
+        if let Some(p) = self.pictures.get(key) {
+            return Some(p);
+        }
+        ikwid {
+            mut s = sdl.SDL_LoadSurface(file);
+            if uint(s) == 0 {
+                // SDL reads png and bmp, its image library the others, when it is there
+                s = load_more(file);
+            }
+            if uint(s) == 0 {
+                return None;
+            }
+            return Some(self.keep_picture(key, s));
+        }
+    }
+
+    // a png or bmp file, and jpg, webp and others when SDL3_image is there. 0 keeps the size of the file, or its shape.
+    // about says what is on it, for screen readers. false when it can't be read
+    func image(mut self, file: str, width: int = 0, height: int = 0, about: str = "", radius: int = 0) -> bool {
+        if let Some(p) = self.picture(file) {
+            self.show_picture(&p, file, width, height, about, radius);
+            return true;
+        }
+        self.icon(icons.Icon.Image, 24, base.Tone.Quiet);
+        return false;
+    }
+
+    // a picture the program makes: 4 bytes for each pixel, red green blue and how solid it is. a new version is a new number
+    func pixels(mut self, name: str, w: int, h: int, bytes: &Vec[u8], version: int = 0, width: int = 0, height: int = 0, about: str = "") {
+        if len(bytes) != w * h * 4 {
+            panic(f"{name} has {len(bytes)} bytes, {w} x {h} pixels need {w * h * 4}");
+        }
+        key = f"{self.surfaces[self.here].id} pixels {name}";
+        slot = fonts.hash(91, key);
+        if !self.pictures.contains(key) || self.state(slot).whole != version {
+            if let Some(old) = self.pictures.get(key) {
+                ikwid {
+                    sdl.SDL_DestroyTexture(old.texture);
+                }
+            }
+            self.state(slot).whole = version;
+            ikwid {
+                s = sdl.SDL_CreateSurfaceFrom(i32(w), i32(h), sdl.SDL_PIXELFORMAT_RGBA32, bytes.as_ptr(), i32(w * 4));
+                self.keep_picture(key.clone(), s);
+            }
+        }
+        self.state(slot).seen = self.frame_count;
+        if let Some(p) = self.pictures.get(key) {
+            self.show_picture(&p, name, width, height, about, 0);
+        }
+    }
+
+    func keep_picture(mut self, key: String, s: *sdl.SDL_Surface) -> base.Picture {
+        ikwid {
+            t = sdl.SDL_CreateTextureFromSurface(self.surfaces[self.here].renderer, s);
+            p = base.Picture { texture: t, w: float(int(s.w.read())), h: float(int(s.h.read())) };
+            sdl.SDL_DestroySurface(s);
+            self.pictures.insert(key, p);
+            return p;
+        }
+    }
+
+    func show_picture(mut self, p: &base.Picture, name: str, width: int, height: int, about: str, radius: int) {
+        w = if width > 0 { float(width) } else if height > 0 { p.w * float(height) / p.h } else { p.w };
+        h = if height > 0 { float(height) } else { p.h * w / p.w };
+        id = self.id_of(name);
+        i = self.add(base.Node { id, fix_w: w, fix_h: h });
+        self.draw_on(i, base.Shape.Image(p.texture, float(radius), draw.rgb(0xffffff)));
+        if len(about) > 0 {
+            self.say(i, access.info(access.Role.Image, about));
+        }
+    }
+}
+
+struct LoadMore union { raw: uint, call: extern func(*u8) -> *sdl.SDL_Surface }
+
+ikwid func load_more(file: str) -> *sdl.SDL_Surface {
+    for name in Vec.from(["libSDL3_image.so.0", "SDL3_image.dll", "libSDL3_image.dylib"]) {
+        lib = sdl.SDL_LoadObject(name);
+        if uint(lib) != 0 {
+            p = fonts.find_function(lib, "IMG_Load");
+            if p != 0 {
+                return LoadMore { raw: p }.call(file);
+            }
+        }
+    }
+    return ptr_from(0);
+}

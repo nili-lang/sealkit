@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NILI: v0.8.2
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm git sdl3 sdl3_ttf fontconfig inter-font ttf-dejavu ttf-jetbrains-mono noto-fonts noto-fonts-cjk noto-fonts-emoji
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL https://github.com/nili-lang/nili/releases/download/$NILI/nili-$NILI-linux-x86_64.tar.gz | tar xz -C /tmp
+          dirname "$(find /tmp -name nili -type f | head -1)" >> "$GITHUB_PATH"
+      - run: sh tests/run.sh
+      - run: nili run examples/gallery.nili pictures-linux
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-linux
+          path: pictures-linux
+          if-no-files-found: ignore
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install sdl3 sdl3_ttf
+      - run: |
+          curl -fsSL https://github.com/nili-lang/nili/releases/download/$NILI/nili-$NILI-macos-arm64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          dirname "$(find "$RUNNER_TEMP" -name nili -type f | head -1)" >> "$GITHUB_PATH"
+          sed -i '' 's|^link = \[|&"-L/opt/homebrew/lib", |' nili.toml
+      - run: sh tests/run.sh
+      - run: nili run examples/gallery.nili pictures-macos
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-macos
+          path: pictures-macos
+          if-no-files-found: ignore
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      SDL: 3.4.22
+      SDL_TTF: 3.2.2
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p sdl && cd sdl
+          curl -fsSLO https://github.com/nili-lang/nili/releases/download/$NILI/nili-$NILI-windows-x86_64.zip
+          curl -fsSLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL/SDL3-devel-$SDL-VC.zip
+          curl -fsSLO https://github.com/libsdl-org/SDL_ttf/releases/download/release-$SDL_TTF/SDL3_ttf-devel-$SDL_TTF-VC.zip
+          for z in *.zip; do 7z x -y "$z" > /dev/null; done
+          mkdir lib && cp SDL3*/lib/x64/*.lib SDL3*/lib/x64/*.dll lib/
+          cygpath -w "$PWD/lib" >> "$GITHUB_PATH"
+          cygpath -w "$(dirname "$(find . -name nili.exe | head -1)")" >> "$GITHUB_PATH"
+          cd .. && sed -i 's|^link = \[|&"-Lsdl/lib", |' nili.toml && cat nili.toml
+      - run: sh tests/run.sh
+      - run: nili run examples/gallery.nili pictures-windows
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-windows
+          path: pictures-windows
+          if-no-files-found: ignore

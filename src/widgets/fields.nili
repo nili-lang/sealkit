@@ -1,14 +1,13 @@
 // fields to write in: one line, many lines, passwords and numbers
-import access;
-import base;
-import draw;
-import edit;
-import fonts;
-import icons;
-import menus;
-import sdl;
+import src.native.access;
+import src.core.base;
+import src.graphics.draw;
+import src.core.edit;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.widgets.menus;
+import src.native.sdl;
 import std.math;
-import widgets;
 
 pub trait Fields {}
 
@@ -226,7 +225,7 @@ impl Fields for base.Ui {
         said.to = if how.password { to } else { self.edits[id].cursor };
         self.say(box, said);
         if how.icon != icons.Icon.None {
-            self.icon(how.icon, 16, widgets.Tone.Quiet);
+            self.icon(how.icon, 16, base.Tone.Quiet);
         }
         // ---- the letters
         place = self.caret_rect(shown, &lines, caret, size, face, if wrap { room } else { 0.0 }, high);
@@ -693,11 +692,11 @@ impl Fields for base.Ui {
             }
         }
         self.next_is(key: "less");
-        if self.icon_button(icons.Icon.Minus, f"{name} -", widgets.Kind.Normal, true) {
+        if self.icon_button(icons.Icon.Minus, f"{name} -", base.Kind.Normal, true) {
             by = 0.0 - step;
         }
         self.next_is(key: "more");
-        if self.icon_button(icons.Icon.Plus, f"{name} +", widgets.Kind.Normal, true) {
+        if self.icon_button(icons.Icon.Plus, f"{name} +", base.Kind.Normal, true) {
             by = step;
         }
         if by != 0.0 {

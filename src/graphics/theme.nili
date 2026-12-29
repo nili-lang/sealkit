@@ -1,4 +1,4 @@
-import draw;
+import src.graphics.draw;
 
 pub struct Theme {
     dark: bool,

@@ -1,0 +1,404 @@
+// the end of a frame: what is drawn, and what a screen reader is told
+import src.core.base;
+import src.core.edit;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.native.access;
+import src.native.sdl;
+import std.math;
+
+pub trait Paint {}
+
+impl Paint for base.Ui {
+    func paint(mut self, surface: int) {
+        s = &self.surfaces[surface];
+        whole = draw.Rect { x: 0.0, y: 0.0, w: s.w, h: s.h };
+        root = s.root;
+        scale = s.scale;
+        self.painter.scale = scale;
+        self.here = surface;
+        self.fonts.scale = self.surfaces[surface].scale;
+        self.painter.clear();
+        self.painter.clip(whole);
+        self.paint_node(root, whole, -1, 1.0);
+        for i in 0..len(self.nodes) {
+            if self.nodes[i].popup && self.nodes[i].surface == surface {
+                self.painter.clip(whole);
+                n = self.nodes[i];
+                if n.modal {
+                    self.painter.rect(whole, 0.0, draw.rgb(0x04121c, 0.45).fade(n.see));
+                    self.spots.push(base.Spot { id: 0, rect: whole, seen: whole, surface, depth: n.depth, hit: false, cover: true, focusable: false, press: false, takes_tab: false, takes_enter: false, scroll_x: false, scroll_y: false, inner_w: 0.0, inner_h: 0.0, parent: -1, said: -1 });
+                }
+                self.paint_node(i, whole, -1, 1.0);
+            }
+        }
+        // nobody looks at a window for tests, unless testing.nili makes a picture of it
+        self.painted = surface;
+        if !self.headless || self.surfaces.count(func(s: &base.Surface) -> bool { return s.used; }) > 1 {
+            self.show(surface);
+        }
+    }
+
+    func show(mut self, surface: int) {
+        renderer = self.surfaces[surface].renderer;
+        back = self.theme.ground;
+        target = self.fine_target(surface);
+        ikwid {
+            if uint(target) != 0 {
+                sdl.SDL_SetRenderTarget(renderer, target);
+            }
+            sdl.SDL_SetRenderDrawColorFloat(renderer, f32(back.r), f32(back.g), f32(back.b), f32(1.0));
+            sdl.SDL_SetRenderClipRect(renderer, ptr_from(0));
+            sdl.SDL_RenderClear(renderer);
+            self.painter.show(renderer);
+            if uint(target) != 0 {
+                sdl.SDL_SetRenderTarget(renderer, ptr_from(0));
+                sdl.SDL_SetRenderClipRect(renderer, ptr_from(0));
+                sdl.SDL_RenderTexture(renderer, target, ptr_from(0), ptr_from(0));
+            }
+            if !self.headless {
+                sdl.SDL_RenderPresent(renderer);
+            }
+        }
+    }
+
+    func fine_target(mut self, i: int) -> *sdl.SDL_Texture {
+        fine = self.surfaces[i].fine;
+        if fine <= 1.0 {
+            return ptr_from(0);
+        }
+        w = int(math.round(self.surfaces[i].w * self.surfaces[i].scale));
+        h = int(math.round(self.surfaces[i].h * self.surfaces[i].scale));
+        if self.surfaces[i].target_w != w || self.surfaces[i].target_h != h {
+            r = self.surfaces[i].renderer;
+            old = self.surfaces[i].target;
+            ikwid {
+                if uint(old) != 0 {
+                    sdl.SDL_DestroyTexture(old);
+                }
+                self.surfaces[i].target = sdl.SDL_CreateTexture(r, sdl.SDL_PIXELFORMAT_ARGB8888, sdl.SDL_TEXTUREACCESS_TARGET, i32(w), i32(h));
+            }
+            self.surfaces[i].target_w = w;
+            self.surfaces[i].target_h = h;
+        }
+        return self.surfaces[i].target;
+    }
+
+    func paint_node(mut self, i: int, clip: draw.Rect, parent: int, see: float) {
+        n = self.nodes[i];
+        r = draw.Rect { x: n.x, y: n.y, w: n.w, h: n.h };
+        seen = clip.cut(r);
+        out = seen.w <= 0.0 || seen.h <= 0.0;
+        alpha = see * n.see;
+        mut mine = parent;
+        if n.id != 0 {
+            mine = len(self.spots);
+            self.spot_of.insert(n.id, mine);
+            self.spots.push(base.Spot {
+                id: n.id, rect: r, seen, surface: n.surface, depth: n.depth, hit: n.hit, cover: (n.cover || n.popup) && !n.passes, focusable: n.focusable, press: n.press,
+                takes_tab: n.takes_tab, takes_enter: n.takes_enter, scroll_x: n.scroll_x, scroll_y: n.scroll_y, inner_w: n.inner_w, inner_h: n.inner_h, parent, said: n.said,
+            });
+        }
+        if n.grip != 0 {
+            g = draw.Rect { x: r.x + r.w - 7.0, y: r.y, w: 9.0, h: r.h };
+            self.spot_of.insert(n.grip, len(self.spots));
+            self.spots.push(base.Spot { id: n.grip, rect: g, seen: clip.cut(g), surface: n.surface, depth: n.depth, hit: true, cover: false, focusable: false, press: false, takes_tab: false, takes_enter: false, scroll_x: false, scroll_y: false, inner_w: 0.0, inner_h: 0.0, parent, said: -1 });
+            if !out {
+                self.painter.rect(draw.Rect { x: r.x + r.w - 1.0, y: r.y + 8.0, w: 1.0, h: r.h - 16.0 }, 0.0, if self.hover == n.grip { self.theme.accent } else { self.theme.line });
+            }
+        }
+        if out && n.first < 0 {
+            return;
+        }
+        if !out {
+            if n.shadow > 0.0 {
+                self.painter.shadow(draw.Rect { x: r.x, y: r.y + n.shadow * 0.25, w: r.w, h: r.h }, n.radius, n.shadow, draw.rgb(0x04121c, if self.theme.dark { 0.55 } else { 0.22 }).fade(alpha));
+            }
+            self.painter.rect(r, n.radius, n.back.fade(alpha));
+            if n.edge.a > 0.0 && !n.clip {
+                self.painter.border(r, n.radius, 1.0, n.edge.fade(alpha));
+            }
+        }
+        inner = if n.clip || n.scroll_x || n.scroll_y { seen } else { clip };
+        cuts = inner.x != clip.x || inner.y != clip.y || inner.w != clip.w || inner.h != clip.h;
+        if cuts {
+            self.painter.clip(inner);
+        }
+        if !out {
+            mut d = n.drawn;
+            while d >= 0 {
+                shape = self.drawn[d].shape.clone();
+                if let base.Shape.Text(t, x, y, c) = &shape {
+                    self.paint_text(&t, r.x + x.part * r.w + x.more, r.y + y.part * r.h + y.more, c.fade(alpha));
+                } else {
+                    paint_shape(&mut self.painter, &shape, r, alpha);
+                }
+                d = self.drawn[d].next;
+            }
+            if n.words >= 0 {
+                self.paint_words(n.words, &n, alpha);
+            }
+        }
+        mut k = n.first;
+        while k >= 0 {
+            self.paint_node(k, inner, mine, alpha);
+            k = self.nodes[k].next;
+        }
+        if n.edge.a > 0.0 && n.clip && !out {
+            // what is in it lies under the line
+            self.painter.border(r, n.radius, 1.0, n.edge.fade(alpha));
+        }
+        if (n.scroll_x || n.scroll_y) && !out && !n.no_bar {
+            self.paint_bars(&n, r);
+        }
+        if cuts {
+            self.painter.clip(clip);
+        }
+        if !out && self.focus == n.id && n.id != 0 && n.focusable && (self.show_focus || n.ring) {
+            self.painter.border(r.grown(2.5), n.radius + 2.5, 2.0, self.theme.accent);
+        }
+    }
+
+    func paint_bars(mut self, n: &base.Node, r: draw.Rect) {
+        near = r.has(self.mouse_x, self.mouse_y) && self.mouse_surface == n.surface;
+        for down in [true, false] {
+            if !(if down { n.scroll_y } else { n.scroll_x }) {
+                continue;
+            }
+            inner = if down { n.inner_h } else { n.inner_w };
+            if inner <= (if down { r.h } else { r.w }) + 0.5 {
+                continue;
+            }
+            at = if down { self.state(n.id).scroll_y } else { self.state(n.id).scroll_x };
+            b = self.bar_rect(r, inner, at, down);
+            grabbed = self.bar == n.id && self.bar_down == down;
+            over = near && b.grown(3.0).has(self.mouse_x, self.mouse_y);
+            see = if grabbed { 0.75 } else if over { 0.6 } else if near { 0.4 } else { 0.22 };
+            self.painter.rect(b, 3.5, self.theme.quiet.fade(see));
+        }
+    }
+
+    func paint_words(mut self, k: int, n: &base.Node, see: float) {
+        w = self.texts[k].clone();
+        room = n.w - n.pad_x * 2.0;
+        c = w.color.fade(see);
+        mut t = self.natural(&w, if w.wrap { max(8.0, room) } else { 0.0 });
+        if !w.wrap && t.w > room + 0.75 {
+            t = self.cut(&w, room);
+        }
+        // a wrapped text that is centered has its lines centered in the width it was broken at
+        x = if w.side == 1 { (room - t.w) / 2.0 } else if w.side == 2 { room - t.w } else { 0.0 };
+        self.paint_text(&t, n.x + n.pad_x + x, n.y + (n.h - t.h) / 2.0, c);
+    }
+
+    func paint_text(mut self, t: &fonts.Laid, x: float, y: float, c: draw.Color) {
+        self.painter.text(t.text, x, y, c);
+        for e in self.fonts.emojis_of(t) {
+            r = e.1;
+            self.painter.image(e.0, draw.Rect { x: x + r.x, y: y + r.y, w: r.w, h: r.h }, 0.0, draw.rgb(0xffffff, c.a));
+        }
+    }
+
+    // as much as fits, with three dots
+    func cut(mut self, w: &base.Words, room: float) -> fonts.Laid {
+        dots = self.lay("…", w.size, w.weight, w.face);
+        whole = self.natural(w, 0.0);
+        starts = edit.letters(w.text);
+        mut a = 0;
+        mut b = len(starts) - 1;
+        while a < b {
+            m = (a + b + 1) / 2;
+            if self.fonts.place(&whole, starts[m]).x + dots.w <= room {
+                a = m;
+            } else {
+                b = m - 1;
+            }
+        }
+        return self.lay(f"{w.text.slice(0, starts[a]).trim_end()}…", w.size, w.weight, w.face);
+    }
+
+    func tell(mut self, surface: int) {
+        a = self.surfaces[surface].adapter;
+        if !self.access.active(&a) {
+            return;
+        }
+        root = self.spots.find(func(s: &base.Spot) -> bool { return s.surface == surface; });
+        if root.is_none() {
+            return;
+        }
+        root_id = self.spots[root.unwrap()].id;
+        scale = self.surfaces[surface].scale / self.surfaces[surface].fine;
+        mut focus = root_id;
+        if let Some(i) = self.spot_of.get(self.focus) {
+            if self.spots[i].surface == surface && self.spots[i].said >= 0 {
+                focus = self.focus;
+                // the row of a list, while the list has the keyboard
+                active = self.told[self.spots[i].said].active;
+                if active != 0 && self.spot_of.contains(active) {
+                    focus = active;
+                }
+            }
+        }
+        title = self.surfaces[surface].title.clone();
+        self.access.start(root_id, focus, title);
+        // only what says something is told, each one under the nearest around it
+        mut kids: Map[uint, Vec[uint]] = Map.new();
+        for i in 0..len(self.spots) {
+            s = self.spots[i];
+            if s.surface != surface || s.said < 0 || s.id == root_id {
+                continue;
+            }
+            mut p = s.parent;
+            while p >= 0 && self.spots[p].said < 0 {
+                p = self.spots[p].parent;
+            }
+            up = if p >= 0 { self.spots[p].id } else { root_id };
+            if !kids.contains(up) {
+                kids.insert(up, Vec.new());
+            }
+            kids[up].push(s.id);
+        }
+        for i in 0..len(self.spots) {
+            s = self.spots[i];
+            if s.surface != surface || (s.said < 0 && s.id != root_id) {
+                continue;
+            }
+            info = if s.id == root_id { access.info(access.Role.Window, title) } else { self.told[s.said].clone() };
+            self.access.open(&info, s.rect, scale);
+            self.access.can(s.press, s.focusable);
+            if kids.contains(s.id) {
+                for k in &kids[s.id] {
+                    self.access.child(k);
+                }
+            }
+            if info.from >= 0 {
+                self.tell_text(s.id, &info, s.rect, scale);
+            } else {
+                self.access.shut(s.id);
+            }
+        }
+        self.access.send(&a);
+    }
+
+    // a field has a run for each line, and says which letters are selected
+    func tell_text(mut self, id: uint, info: &access.Info, rect: draw.Rect, scale: float) {
+        self.access.writes();
+        mut runs: Vec[(uint, String, Vec[u8])] = Vec.new();
+        mut places: Vec[(uint, int)] = Vec.new();
+        lines = info.value.split("\n");
+        mut at = 0;
+        mut from = (id, 0);
+        mut to = (id, 0);
+        for n, line in lines {
+            text = if n < len(lines) - 1 { f"{line}\n" } else { line.clone() };
+            // the number of the line is in the id, for the way back
+            run = id / 1000000 * 1000000 + uint(n % 1000000);
+            starts = edit.letters(text);
+            mut lengths: Vec[u8] = Vec.new();
+            for j in 0..len(starts) - 1 {
+                lengths.push(u8(min(255, starts[j + 1] - starts[j])));
+            }
+            for j, p in &starts {
+                last = j == len(starts) - 1 && n < len(lines) - 1;
+                if at + p == info.from && !last {
+                    from = (run, j);
+                }
+                if at + p == info.to && !last {
+                    to = (run, j);
+                }
+            }
+            places.push((run, at));
+            runs.push((run, text.clone(), lengths));
+            self.access.child(run);
+            at += len(text);
+        }
+        self.access.selection(from.0, from.1, to.0, to.1);
+        self.access.shut(id);
+        for r in &runs {
+            self.access.open(&access.info(access.Role.Run, "", r.1), rect, scale);
+            self.access.letters(&r.2);
+            self.access.shut(r.0);
+        }
+    }
+
+    func show_toasts(mut self) {
+        now = self.now;
+        self.toasts.retain(func(t: &base.Toast) -> bool { return t.until > now; });
+        if len(self.toasts) == 0 {
+            return;
+        }
+        p = self.open_popup(base.Node { id: 91, gap: 8.0, side: 0, at_x: 100000.0, at_y: 100000.0, align_: base.Align.End });
+        self.nodes[p].passes = true;
+        for i in 0..len(self.toasts) {
+            t = self.toasts[i].clone();
+            self.wake_in(t.until - now);
+            c = if t.kind == 1 { self.theme.good } else if t.kind == 2 { self.theme.danger } else { self.theme.accent };
+            id = self.id_of(f"toast {t.until} {t.text}");
+            see = self.slide(id, 1.0);
+            row = self.open(base.Node { id, dir: base.Dir.Row, gap: 10.0, pad_x: 14.0, pad_y: 11.0, align_: base.Align.Center, back: self.theme.raised, edge: self.theme.line, radius: self.theme.radius, shadow: 14.0, max_w: 380.0, see: see });
+            mut info = access.info(access.Role.Status, t.text);
+            info.live = true;
+            self.say(row, info);
+            icon = self.add(base.Node { fix_w: 18.0, fix_h: 18.0 });
+            self.draw_on(icon, base.Shape.Icon(if t.kind == 1 { icons.Icon.Check } else if t.kind == 2 { icons.Icon.Error } else { icons.Icon.Info }, base.px(0.0), base.px(0.0), 18.0, c));
+            self.words_node(base.Words { text: t.text.clone(), size: self.theme.size, weight: 400, face: fonts.Face.Text, color: self.theme.text, wrap: true, side: 0 }, base.Node {});
+            self.end();
+        }
+        self.end();
+    }
+
+    func show_drag(mut self) {
+        if !self.dragging {
+            return;
+        }
+        self.cursor = int(sdl.SDL_SYSTEM_CURSOR_MOVE);
+        text = self.drag.clone();
+        p = self.open_popup(base.Node { id: 92, back: self.theme.raised, edge: self.theme.accent, radius: 6.0, pad_x: 10.0, pad_y: 6.0, shadow: 12.0, at_x: self.mouse_x + 12.0, at_y: self.mouse_y + 8.0, max_w: 260.0, see: 0.92 });
+        self.nodes[p].passes = true;
+        self.words_node(base.Words { text, size: self.theme.size - 1.0, weight: 500, face: fonts.Face.Text, color: self.theme.text, wrap: false, side: 0 }, base.Node {});
+        self.end();
+    }
+}
+
+func paint_shape(p: &mut draw.Painter, shape: &base.Shape, r: draw.Rect, see: float) {
+    match shape {
+        base.Shape.Box(x, y, w, h, radius, c) => {
+            p.rect(on(r, x, y, w, h), radius, c.fade(see));
+        }
+        base.Shape.Edge(x, y, w, h, radius, width, c) => {
+            p.border(on(r, x, y, w, h), radius, width, c.fade(see));
+        }
+        base.Shape.Line(points, width, c, closed) => {
+            p.line(&moved(points, r), width, c.fade(see), closed);
+        }
+        base.Shape.Fill(points, c) => {
+            p.fill(&moved(points, r), c.fade(see));
+        }
+        base.Shape.Arc(x, y, radius, a, b, width, c) => {
+            p.arc(r.x + x, r.y + y, radius, a, b, width, c.fade(see));
+        }
+        base.Shape.Ring(x, y, inner, outer, a, b, c) => {
+            p.ring(r.x + x, r.y + y, inner, outer, a, b, c.fade(see));
+        }
+        // has pictures in it sometimes, so it goes its own way
+        base.Shape.Text(_, _, _, _) => {}
+        base.Shape.Icon(icon, x, y, size, c) => {
+            icons.paint(p, icon, r.x + x.part * r.w + x.more, r.y + y.part * r.h + y.more, size, c.fade(see));
+        }
+        base.Shape.Image(texture, radius, c) => {
+            p.image(texture, r, radius, c.fade(see));
+        }
+        base.Shape.Blend(x, y, w, h, a, b, c, e) => {
+            p.blend(on(r, x, y, w, h), a, b, c, e);
+        }
+    }
+}
+
+func on(r: draw.Rect, x: base.Span, y: base.Span, w: base.Span, h: base.Span) -> draw.Rect {
+    return draw.Rect { x: r.x + x.part * r.w + x.more, y: r.y + y.part * r.h + y.more, w: w.part * r.w + w.more, h: h.part * r.h + h.more };
+}
+
+func moved(points: &Vec[draw.Point], r: draw.Rect) -> Vec[draw.Point] {
+    return points.map(func(p: &draw.Point) -> draw.Point { return draw.at(p.x + r.x, p.y + r.y); });
+}

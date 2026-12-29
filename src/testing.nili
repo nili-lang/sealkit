@@ -1,9 +1,8 @@
 // a window nobody sees, for tests: click things by their name, type, look at what is there, take a picture
-import access;
-import base;
-import draw;
-import fonts;
-import sdl;
+import src.native.access;
+import src.core.base;
+import src.graphics.draw;
+import src.native.sdl;
 
 pub trait Testing {}
 

@@ -1,32 +1,41 @@
 // a user interface that is written down again for every frame. see README.md and gallery.nili
-import access;
-import base;
-import charts;
-import data;
-import draw;
-import fields;
-import fonts;
-import icons;
-import menus;
-import pick;
-import system;
-import testing;
-import theme;
-import widgets;
+import src.core.base;
+import src.core.input;
+import src.core.language;
+import src.core.layout;
+import src.core.paint;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.graphics.theme;
+import src.system;
+import src.testing;
+import src.widgets.boxes;
+import src.widgets.buttons;
+import src.widgets.canvas;
+import src.widgets.charts;
+import src.widgets.fields;
+import src.widgets.menus;
+import src.widgets.pickers;
+import src.widgets.pictures;
+import src.widgets.react;
+import src.widgets.rows;
+import src.widgets.sliders;
+import src.widgets.texts;
 
 pub type Ui = base.Ui;
 pub type Align = base.Align;
 pub type Look = base.Look;
-pub type Kind = widgets.Kind;
-pub type Tone = widgets.Tone;
+pub type Kind = base.Kind;
+pub type Tone = base.Tone;
 pub type Icon = icons.Icon;
 pub type Color = draw.Color;
 pub type Point = draw.Point;
 pub type Rect = draw.Rect;
 pub type Theme = theme.Theme;
-pub type Date = pick.Date;
-pub type Column = data.Column;
-pub type Table = data.Table;
+pub type Date = pickers.Date;
+pub type Column = rows.Column;
+pub type Table = rows.Table;
 pub type Series = charts.Series;
 
 // a window. then: while ui.frame() { ... }
@@ -52,11 +61,11 @@ pub func at(x: float, y: float) -> Point {
 }
 
 pub func today() -> Date {
-    return pick.today();
+    return pickers.today();
 }
 
 pub func column(title: str, width: int = 120, align: Align = base.Align.Start, grow: bool = false) -> Column {
-    return data.column(title, width, align, grow);
+    return rows.column(title, width, align, grow);
 }
 
 pub func series(name: str, values: &Vec[float]) -> Series {
@@ -64,5 +73,5 @@ pub func series(name: str, values: &Vec[float]) -> Series {
 }
 
 pub func table() -> Table {
-    return data.new_table();
+    return rows.new_table();
 }

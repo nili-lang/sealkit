@@ -1,7 +1,7 @@
 // nili test tests.nili   works without a screen
 import sealkit;
-import edit;
-import pick;
+import src.core.edit;
+import src.widgets.pickers;
 import std.fs;
 
 struct S {
@@ -361,7 +361,7 @@ func test_date() {
     ui.press("up");
     run(&mut ui, &mut s, pickers);
     assert(s.day.text() == "2028-03-01");
-    assert(pick.weekday(2027, 1, 1) == 4 && pick.weekday(2028, 2, 29) == 1 && pick.weekday(2000, 1, 1) == 5);
+    assert(pickers.weekday(2027, 1, 1) == 4 && pickers.weekday(2028, 2, 29) == 1 && pickers.weekday(2000, 1, 1) == 5);
     assert(sealkit.Date { year: 2027, month: 1, day: 31 }.plus_months(1).text() == "2027-02-28");
     assert(sealkit.Date { year: 2027, month: 1, day: 1 }.plus_days(-1).text() == "2026-12-31");
 }

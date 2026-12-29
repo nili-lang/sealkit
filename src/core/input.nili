@@ -1,0 +1,495 @@
+// what the person does: mouse, keys, focus and scrolling
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.theme;
+import src.native.access;
+import src.native.sdl;
+
+pub trait Inputs {}
+
+impl Inputs for base.Ui {
+    // from the system, true when the rest has to wait for the next frame
+    func event_in(mut self, p: *sdl.SDL_Event) -> bool {
+        ikwid {
+            e = p.read();
+            t = e.type_;
+            if t == self.event {
+                self.asked(&e);
+                return true;
+            }
+            // these come all the time and change nothing
+            if t == u32(sdl.SDL_EVENT_WINDOW_MOVED) {
+                i = self.surface_of(e.window.windowID);
+                a = self.surfaces[i].adapter;
+                w = self.surfaces[i].window;
+                self.access.window_moved(&a, w);
+                return false;
+            }
+            self.again = 2;
+            if t == u32(sdl.SDL_EVENT_QUIT) {
+                self.leaving = true;
+            } else if t == u32(sdl.SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                i = self.surface_of(e.window.windowID);
+                if i == 0 {
+                    self.leaving = true;
+                } else {
+                    self.surfaces[i].close = true;
+                }
+            } else if t == u32(sdl.SDL_EVENT_MOUSE_MOTION) {
+                self.mouse_surface = self.surface_of(e.motion.windowID);
+                s = self.surfaces[self.mouse_surface].density / self.surfaces[self.mouse_surface].scale;
+                return self.take(base.Input.Move(float(e.motion.x) * s, float(e.motion.y) * s));
+            } else if t == u32(sdl.SDL_EVENT_MOUSE_BUTTON_DOWN) || t == u32(sdl.SDL_EVENT_MOUSE_BUTTON_UP) {
+                self.mouse_surface = self.surface_of(e.button.windowID);
+                s = self.surfaces[self.mouse_surface].density / self.surfaces[self.mouse_surface].scale;
+                self.take(base.Input.Move(float(e.button.x) * s, float(e.button.y) * s));
+                if e.button.down {
+                    // so a drag goes on outside the window
+                    sdl.SDL_CaptureMouse(true);
+                    return self.take(base.Input.Down(int(e.button.button), int(e.button.clicks)));
+                }
+                sdl.SDL_CaptureMouse(false);
+                return self.take(base.Input.Up(int(e.button.button)));
+            } else if t == u32(sdl.SDL_EVENT_MOUSE_WHEEL) {
+                return self.take(base.Input.Wheel(0.0 - float(e.wheel.x) * 50.0, 0.0 - float(e.wheel.y) * 50.0));
+            } else if t == u32(sdl.SDL_EVENT_KEY_DOWN) {
+                m = u32(e.key.mod);
+                ctrl = m & sdl.SDL_KMOD_CTRL != 0;
+                gui = m & sdl.SDL_KMOD_GUI != 0;
+                return self.take(base.Input.Key(base.Key {
+                    code: e.key.key,
+                    shift: m & sdl.SDL_KMOD_SHIFT != 0,
+                    ctrl: if self.mac { gui } else { ctrl },
+                    // the right alt writes letters on many keyboards
+                    alt: m & sdl.SDL_KMOD_LALT != 0,
+                    meta: if self.mac { ctrl } else { gui },
+                }));
+            } else if t == u32(sdl.SDL_EVENT_TEXT_INPUT) {
+                return self.take(base.Input.Text(from_c(e.text.text)));
+            } else if t == u32(sdl.SDL_EVENT_TEXT_EDITING) {
+                return self.take(base.Input.Compose(from_c(e.edit.text), int(e.edit.start)));
+            } else if t == u32(sdl.SDL_EVENT_DROP_FILE) || t == u32(sdl.SDL_EVENT_DROP_TEXT) {
+                self.mouse_surface = self.surface_of(e.drop.windowID);
+                s = self.surfaces[self.mouse_surface].density / self.surfaces[self.mouse_surface].scale;
+                self.take(base.Input.Move(float(e.drop.x) * s, float(e.drop.y) * s));
+                text = from_c(e.drop.data);
+                return self.take(if t == u32(sdl.SDL_EVENT_DROP_FILE) { base.Input.File(text) } else { base.Input.Dropped(text) });
+            } else if t == u32(sdl.SDL_EVENT_WINDOW_MOUSE_LEAVE) {
+                return self.take(base.Input.Leave);
+            } else if t == u32(sdl.SDL_EVENT_WINDOW_FOCUS_GAINED) || t == u32(sdl.SDL_EVENT_WINDOW_FOCUS_LOST) {
+                self.focus_surface = self.surface_of(e.window.windowID);
+                return self.take(base.Input.Focus(t == u32(sdl.SDL_EVENT_WINDOW_FOCUS_GAINED)));
+            } else if t == u32(sdl.SDL_EVENT_SYSTEM_THEME_CHANGED) {
+                return self.take(base.Input.Theme);
+            } else if t >= u32(sdl.SDL_EVENT_WINDOW_FIRST) && t <= u32(sdl.SDL_EVENT_WINDOW_LAST) {
+                return self.take(base.Input.Resize);
+            }
+        }
+        return false;
+    }
+
+    // from a screen reader, or from a dialog of the system
+    func asked(mut self, e: &sdl.SDL_Event) {
+        self.again = 2;
+        ikwid {
+            code = int(e.user.code);
+            if code == 1000 {
+                // from a file dialog or the tray, see system.nili
+                p = e.user.data1;
+                self.answers.push(from_c(p));
+                sdl.SDL_free(p);
+                return;
+            }
+            if code < 0 {
+                return;
+            }
+            request: *access.Request = ptr_from(uint(e.user.data2));
+            self.acted = uint(e.user.data1);
+            self.act_code = code;
+            self.focus_surface = self.surface_of(e.user.windowID);
+            if request.data.has_value.read() {
+                data = request.data.value.read();
+                if data.tag == i32(1) {
+                    self.act_text = from_c(data.anon0.anon1.value);
+                } else if data.tag == i32(2) {
+                    self.act_number = data.anon0.anon2.numeric_value;
+                } else if data.tag == i32(7) {
+                    picked = data.anon0.anon7.set_text_selection;
+                    // a line is a node of its own, the number of its first letter is in its id
+                    self.act_from = self.run_start(picked.anchor.node) * 1000000 + int(picked.anchor.character_index);
+                    self.act_to = self.run_start(picked.focus.node) * 1000000 + int(picked.focus.character_index);
+                }
+            }
+            self.access.free_request(e.user.data2);
+            if code == access.CLICK {
+                self.clicked = self.acted;
+                self.clicks = 1;
+            } else if code == access.FOCUS {
+                self.set_focus(self.acted, true);
+            } else if code == access.INTO_VIEW {
+                self.reveal = self.acted;
+            }
+        }
+    }
+
+    func run_start(&self, id: uint) -> int {
+        return int(id % 1000000);
+    }
+
+    // one thing the person did. the frame ends after each press, so two quick ones are never mixed up
+    func take(mut self, e: base.Input) -> bool {
+        match e {
+            base.Input.Move(x, y) => {
+                self.moved_x += x - self.mouse_x;
+                self.moved_y += y - self.mouse_y;
+                self.mouse_x = x;
+                self.mouse_y = y;
+                self.find_hover();
+                if self.held && !self.dragging && len(self.drag) > 0 && abs(x - self.press_x) + abs(y - self.press_y) > 6.0 {
+                    self.dragging = true;
+                    self.active = 0;
+                }
+                self.move_bar();
+            }
+            base.Input.Down(button, clicks) => {
+                self.find_hover();
+                self.close_popups_above(self.hover_depth);
+                if button == 1 {
+                    self.held = true;
+                    self.pressed = true;
+                    self.clicks = clicks;
+                    self.press_x = self.mouse_x;
+                    self.press_y = self.mouse_y;
+                    // how the mouse came here is not a part of what it drags
+                    self.moved_x = 0.0;
+                    self.moved_y = 0.0;
+                    self.show_focus = false;
+                    if self.grab_bar() {
+                        self.active = 0;
+                        return true;
+                    }
+                    self.active = self.hover;
+                    mut found: uint = 0;
+                    if let Some(i) = self.spot_of.get(self.hover) {
+                        if self.spots[i].focusable {
+                            found = self.hover;
+                        }
+                    }
+                    self.focus = found;
+                    self.focus_surface = self.mouse_surface;
+                    return true;
+                } else if button == 3 {
+                    self.right = self.hover;
+                    self.press_x = self.mouse_x;
+                    self.press_y = self.mouse_y;
+                    if let Some(i) = self.spot_of.get(self.hover) {
+                        if self.spots[i].focusable {
+                            self.set_focus(self.hover, false);
+                        }
+                    }
+                    return true;
+                }
+            }
+            base.Input.Up(button) => {
+                if button != 1 {
+                    return false;
+                }
+                if self.held && abs(self.moved_x) + abs(self.moved_y) > 0.0 {
+                    // the widget sees the last bit of a drag first
+                    self.queue.insert(0, base.Input.Up(button));
+                    self.again = 2;
+                    return true;
+                }
+                self.find_hover();
+                self.held = false;
+                self.released = true;
+                self.bar = 0;
+                if self.active != 0 && self.active == self.hover {
+                    self.clicked = self.active;
+                }
+                self.drop_done = self.dragging;
+                return true;
+            }
+            base.Input.Wheel(x, y) => {
+                self.wheel += y;
+                if x != 0.0 {
+                    self.scroll_under(x, false);
+                }
+                if y != 0.0 {
+                    // shift turns a wheel into one that goes sideways
+                    self.scroll_under(y, true);
+                }
+            }
+            base.Input.Key(k) => {
+                // one key for each frame, a widget looks for one at a time
+                self.typed.push(base.Typed.Key(k));
+                self.moves(k);
+                return true;
+            }
+            base.Input.Text(t) => {
+                self.composing = String.new();
+                self.typed.push(base.Typed.Text(t));
+            }
+            base.Input.Compose(t, at) => {
+                self.composing = t;
+                self.compose_at = at;
+            }
+            base.Input.File(f) => {
+                self.files.push(f);
+            }
+            base.Input.Dropped(t) => {
+                self.dropped_text.push(t);
+            }
+            base.Input.Leave => {
+                if !self.held {
+                    self.mouse_x = -1000.0;
+                    self.mouse_y = -1000.0;
+                    self.hover = 0;
+                }
+            }
+            base.Input.Focus(on) => {
+                i = self.focus_surface;
+                self.surfaces[i].focused = on;
+                a = self.surfaces[i].adapter;
+                self.access.window_focus(&a, on);
+            }
+            base.Input.Resize => {
+                for i in 0..len(self.surfaces) {
+                    self.measure(i);
+                }
+            }
+            base.Input.Close => {
+                self.leaving = true;
+            }
+            base.Input.Theme => {
+                if self.follow {
+                    ikwid {
+                        size = self.theme.size;
+                        self.theme = if sdl.SDL_GetSystemTheme() == sdl.SDL_SYSTEM_THEME_DARK { theme.dark() } else { theme.light() };
+                        self.theme.size = size;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    // tab, enter and space work the same everywhere, unless a widget wants them itself
+    func moves(mut self, k: base.Key) -> bool {
+        mut here = -1;
+        if let Some(i) = self.spot_of.get(self.focus) {
+            here = i;
+        }
+        if k.code == sdl.SDLK_TAB && !k.ctrl && !k.alt {
+            if here >= 0 && self.spots[here].takes_tab && !k.shift {
+                return false;
+            }
+            self.typed.pop();
+            self.step_focus(k.shift);
+            return true;
+        }
+        if here >= 0 && self.spots[here].press && !k.ctrl && !k.alt {
+            enter = k.code == sdl.SDLK_RETURN || k.code == sdl.SDLK_KP_ENTER;
+            if k.code == sdl.SDLK_SPACE || enter {
+                self.typed.pop();
+                self.clicked = self.focus;
+                self.keyed = self.focus;
+                self.clicks = 1;
+                self.show_focus = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    func set_focus(mut self, id: uint, show: bool) {
+        self.focus = id;
+        self.show_focus = show;
+        self.reveal = id;
+        self.composing = String.new();
+    }
+
+    func top_depth(&self) -> int {
+        mut top = 0;
+        for s in &self.spots {
+            if s.cover && s.surface == self.focus_surface {
+                top = max(top, s.depth);
+            }
+        }
+        return top;
+    }
+
+    func step_focus(mut self, back: bool) {
+        // while something is open on top, the keyboard stays in it
+        depth = self.top_depth();
+        mut ids: Vec[uint] = Vec.new();
+        for s in &self.spots {
+            if s.focusable && s.surface == self.focus_surface && s.depth >= depth {
+                ids.push(s.id);
+            }
+        }
+        if len(ids) == 0 {
+            return;
+        }
+        mut at = -1;
+        for i, id in &ids {
+            if id == self.focus {
+                at = i;
+            }
+        }
+        n = len(ids);
+        to = if at < 0 { if back { n - 1 } else { 0 } } else if back { (at + n - 1) % n } else { (at + 1) % n };
+        self.set_focus(ids[to], true);
+    }
+
+    func find_hover(mut self) {
+        old = self.hover;
+        self.hover = 0;
+        self.hover_depth = 0;
+        for i in len(self.spots)..0 step -1 {
+            s = self.spots[i - 1];
+            if s.surface != self.mouse_surface || !(s.hit || s.cover) || !s.seen.has(self.mouse_x, self.mouse_y) {
+                continue;
+            }
+            self.hover_depth = s.depth;
+            if s.hit {
+                self.hover = s.id;
+            }
+            break;
+        }
+        if old != self.hover || self.rest_id != self.hover {
+            self.rest_id = self.hover;
+            self.rested = self.now;
+        }
+    }
+
+    func room(&self, i: int, down: bool) -> float {
+        s = &self.spots[i];
+        return if down { max(0.0, s.inner_h - s.rect.h) } else { max(0.0, s.inner_w - s.rect.w) };
+    }
+
+    func scroll_under(mut self, by: float, down: bool) {
+        for i in len(self.spots)..0 step -1 {
+            s = self.spots[i - 1];
+            if s.surface != self.mouse_surface || !s.seen.has(self.mouse_x, self.mouse_y) {
+                continue;
+            }
+            // a wheel moves what goes sideways only when nothing there goes down
+            if s.scroll_y && down && self.can_scroll(i - 1, by, true) {
+                t = self.state(s.id);
+                t.want_y = t.want_y + by;
+                return;
+            }
+            if s.scroll_x && self.can_scroll(i - 1, by, false) && (!down || !s.scroll_y) {
+                t = self.state(s.id);
+                t.want_x = t.want_x + by;
+                return;
+            }
+            if s.cover {
+                return;
+            }
+        }
+    }
+
+    func can_scroll(mut self, i: int, by: float, down: bool) -> bool {
+        room = self.room(i, down);
+        id = self.spots[i].id;
+        at = if down { self.state(id).want_y } else { self.state(id).want_x };
+        return room > 0.5 && ((by > 0.0 && at < room - 0.5) || (by < 0.0 && at > 0.5));
+    }
+
+    // where the handle of a scroll bar is
+    func bar_rect(&self, rect: draw.Rect, inner: float, at: float, down: bool) -> draw.Rect {
+        size = if down { rect.h } else { rect.w };
+        track = size - 6.0;
+        length = max(28.0, track * size / inner);
+        start = 3.0 + (track - length) * (at / max(0.001, inner - size)).clamp(0.0, 1.0);
+        if down {
+            return draw.Rect { x: rect.x + rect.w - 10.0, y: rect.y + start, w: 7.0, h: length };
+        }
+        return draw.Rect { x: rect.x + start, y: rect.y + rect.h - 10.0, w: length, h: 7.0 };
+    }
+
+    func grab_bar(mut self) -> bool {
+        for i in len(self.spots)..0 step -1 {
+            s = self.spots[i - 1];
+            if s.surface != self.mouse_surface || !s.seen.has(self.mouse_x, self.mouse_y) {
+                continue;
+            }
+            for down in [true, false] {
+                if !(if down { s.scroll_y } else { s.scroll_x }) || self.room(i - 1, down) < 0.5 {
+                    continue;
+                }
+                at = if down { self.state(s.id).scroll_y } else { self.state(s.id).scroll_x };
+                r = self.bar_rect(s.rect, if down { s.inner_h } else { s.inner_w }, at, down);
+                if r.grown(3.0).has(self.mouse_x, self.mouse_y) {
+                    self.bar = s.id;
+                    self.bar_down = down;
+                    self.bar_grab = if down { self.mouse_y - r.y } else { self.mouse_x - r.x };
+                    return true;
+                }
+            }
+            if s.cover {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    func move_bar(mut self) {
+        if self.bar == 0 {
+            return;
+        }
+        if let Some(i) = self.spot_of.get(self.bar) {
+            s = self.spots[i];
+            down = self.bar_down;
+            size = if down { s.rect.h } else { s.rect.w };
+            inner = if down { s.inner_h } else { s.inner_w };
+            length = max(28.0, (size - 6.0) * size / inner);
+            from = if down { self.mouse_y - s.rect.y } else { self.mouse_x - s.rect.x };
+            at = ((from - self.bar_grab - 3.0) / max(1.0, size - 6.0 - length)).clamp(0.0, 1.0) * max(0.0, inner - size);
+            t = self.state(self.bar);
+            if down {
+                t.want_y = at;
+                t.scroll_y = at;
+            } else {
+                t.want_x = at;
+                t.scroll_x = at;
+            }
+        }
+    }
+
+    // scrolls everything around a place until it is seen
+    func bring(mut self, id: uint) -> bool {
+        mut i = if let Some(n) = self.spot_of.get(id) { n } else { return false; };
+        mut r = self.spots[i].rect;
+        i = self.spots[i].parent;
+        while i >= 0 {
+            s = self.spots[i];
+            if s.scroll_y || s.scroll_x {
+                t = self.state(s.id);
+                if s.scroll_y {
+                    over = r.y + r.h - (s.rect.y + s.rect.h) + 12.0;
+                    under = s.rect.y - r.y + 12.0;
+                    if under > 0.0 {
+                        t.want_y = t.want_y - under;
+                    } else if over > 0.0 {
+                        t.want_y = t.want_y + min(over, 0.0 - under);
+                    }
+                }
+                if s.scroll_x {
+                    over = r.x + r.w - (s.rect.x + s.rect.w) + 12.0;
+                    under = s.rect.x - r.x + 12.0;
+                    if under > 0.0 {
+                        t.want_x = t.want_x - under;
+                    } else if over > 0.0 {
+                        t.want_x = t.want_x + min(over, 0.0 - under);
+                    }
+                }
+                r = s.rect;
+            }
+            i = s.parent;
+        }
+        return true;
+    }
+}

@@ -1,0 +1,48 @@
+// the few words sealkit has itself
+
+pub struct Language {
+    ok: String,
+    cancel: String,
+    yes: String,
+    no: String,
+    cut: String,
+    copy: String,
+    paste: String,
+    select_all: String,
+    undo_: String,
+    redo: String,
+    search: String,
+    nothing: String,
+    today: String,
+    close: String,
+    show: String,
+    hide: String,
+    months: Vec[String],
+    days: Vec[String],
+}
+
+func all(items: &Vec[str]) -> Vec[String] {
+    return items.map(func(s: &str) -> String { return String.from(*s); });
+}
+
+pub func english() -> Language {
+    return Language {
+        ok: String.from("OK"), cancel: String.from("Cancel"), yes: String.from("Yes"), no: String.from("No"),
+        cut: String.from("Cut"), copy: String.from("Copy"), paste: String.from("Paste"), select_all: String.from("Select all"),
+        undo_: String.from("Undo"), redo: String.from("Redo"), search: String.from("Search"), nothing: String.from("Nothing found"),
+        today: String.from("Today"), close: String.from("Close"), show: String.from("Show"), hide: String.from("Hide"),
+        months: all(&Vec.from(["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"])),
+        days: all(&Vec.from(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"])),
+    };
+}
+
+pub func turkish() -> Language {
+    return Language {
+        ok: String.from("Tamam"), cancel: String.from("Vazgeç"), yes: String.from("Evet"), no: String.from("Hayır"),
+        cut: String.from("Kes"), copy: String.from("Kopyala"), paste: String.from("Yapıştır"), select_all: String.from("Tümünü seç"),
+        undo_: String.from("Geri al"), redo: String.from("Yinele"), search: String.from("Ara"), nothing: String.from("Bir şey bulunamadı"),
+        today: String.from("Bugün"), close: String.from("Kapat"), show: String.from("Göster"), hide: String.from("Gizle"),
+        months: all(&Vec.from(["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"])),
+        days: all(&Vec.from(["Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz"])),
+    };
+}

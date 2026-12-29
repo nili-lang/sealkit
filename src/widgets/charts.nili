@@ -1,11 +1,9 @@
 // charts that say their numbers when the mouse is on them, and to a screen reader
-import access;
-import base;
-import draw;
-import fonts;
-import sdl;
+import src.native.access;
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
 import std.math;
-import widgets;
 
 pub trait Charts {}
 
@@ -233,7 +231,7 @@ impl Charts for base.Ui {
             self.row(gap: 8);
             self.add(base.Node { fix_w: 11.0, fix_h: 11.0, radius: 3.0, back: color_of(k, t.dark) });
             self.label(labels[k], weight: if told == k { 600 } else { 400 });
-            self.label(short(values[k]), tone: widgets.Tone.Quiet);
+            self.label(short(values[k]), tone: base.Tone.Quiet);
             self.end();
         }
         self.end();
@@ -345,7 +343,7 @@ impl Charts for base.Ui {
             i = self.top();
             self.nodes[i].fill = false;
             self.add(base.Node { fix_w: 11.0, fix_h: 11.0, radius: 3.0, back: color_of(k, self.theme.dark) });
-            self.label(s.name, size: int(self.theme.size) - 2, tone: widgets.Tone.Quiet, wrap: false);
+            self.label(s.name, size: int(self.theme.size) - 2, tone: base.Tone.Quiet, wrap: false);
             self.end();
         }
         self.end();
@@ -357,7 +355,7 @@ impl Charts for base.Ui {
         id = fonts.hash_int(self.nodes[self.pen_at()].id, 6);
         p = self.open_popup(base.Node { id, at_x: self.mouse_x + 16.0, at_y: self.mouse_y + 14.0, pad_x: 11.0, pad_y: 8.0, gap: 4.0, back: t.raised, edge: t.line, radius: t.radius, shadow: 12.0 });
         self.nodes[p].passes = true;
-        self.label(labels[at], size: int(t.size) - 2, tone: widgets.Tone.Quiet, wrap: false);
+        self.label(labels[at], size: int(t.size) - 2, tone: base.Tone.Quiet, wrap: false);
         for k, s in all {
             if at >= len(s.values) || !real(s.values[at]) {
                 continue;
@@ -365,7 +363,7 @@ impl Charts for base.Ui {
             self.row(gap: 7);
             self.add(base.Node { fix_w: 10.0, fix_h: 10.0, radius: 3.0, back: color_of(k, t.dark) });
             self.label(short(s.values[at]), weight: 600, wrap: false);
-            self.label(s.name, tone: widgets.Tone.Quiet, wrap: false);
+            self.label(s.name, tone: base.Tone.Quiet, wrap: false);
             self.end();
         }
         self.end();

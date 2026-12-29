@@ -1,0 +1,83 @@
+// what the mouse does with any box, text or canvas, and dragging things
+import src.core.base;
+import src.graphics.draw;
+
+pub trait React {}
+
+impl React for base.Ui {
+    func last_id(&self) -> uint {
+        return if self.last >= 0 { self.nodes[self.last].id } else { 0 };
+    }
+
+    // makes a row, a card or a text react to the mouse, and to the keyboard when it is told
+    func clicked(mut self, keyboard: bool = false) -> bool {
+        id = self.last_id();
+        i = self.last;
+        if id == 0 || self.is_disabled() {
+            return false;
+        }
+        self.nodes[i].hit = true;
+        if keyboard {
+            self.nodes[i].focusable = true;
+            self.nodes[i].press = true;
+        }
+        return self.did(id).clicked;
+    }
+
+    func hovered(mut self) -> bool {
+        id = self.last_id();
+        i = self.last;
+        if id == 0 {
+            return false;
+        }
+        self.nodes[i].hit = true;
+        return self.did(id).hover;
+    }
+
+    func held_down(mut self) -> bool {
+        id = self.last_id();
+        i = self.last;
+        self.nodes[i].hit = true;
+        return self.did(id).down;
+    }
+
+    // where the mouse is on it
+    func mouse(&self) -> draw.Point {
+        r = self.rect_of(self.last_id());
+        return draw.at(self.mouse_x - r.x, self.mouse_y - r.y);
+    }
+
+    // the last widget can be dragged, and text goes along
+    func draggable(mut self, text: str) {
+        id = self.last_id();
+        i = self.last;
+        self.nodes[i].hit = true;
+        if self.pressed && self.hover == id {
+            self.drag = String.from(text);
+            self.drag_from = id;
+        }
+    }
+
+    // what was dropped on the last widget
+    func dropped(mut self) -> Option[String] {
+        id = self.last_id();
+        i = self.last;
+        r = self.rect_of(id);
+        if !self.dragging || self.drag_from == id || !r.has(self.mouse_x, self.mouse_y) || self.mouse_surface != self.nodes[i].surface {
+            return None;
+        }
+        self.nodes[i].edge = self.theme.accent;
+        return if self.drop_done { Some(self.drag.clone()) } else { None };
+    }
+
+    // files that came from outside and were dropped on the last widget
+    func dropped_files(mut self) -> Vec[String] {
+        r = self.rect_of(self.last_id());
+        if len(self.files) == 0 || !r.has(self.mouse_x, self.mouse_y) {
+            return Vec.new();
+        }
+        out = self.files.clone();
+        self.files.clear();
+        return out;
+    }
+}

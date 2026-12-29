@@ -1,8 +1,8 @@
 // tells screen readers what is in a window, through AccessKit. the library is looked up while running: next to the
 // program first, then where the system keeps libraries. without it everything else works
-import accesskit as ak;
-import draw;
-import sdl;
+import src.native.accesskit as ak;
+import src.graphics.draw;
+import src.native.sdl;
 
 pub enum Role {
     None, Window, Group, Text, Heading, Button, Check, Radio, Switch, Slider, Field, Area, Password, Search, Number, Link, Image,

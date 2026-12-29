@@ -1,5 +1,5 @@
 // shapes with soft edges, as triangles for SDL_RenderGeometry. everything here is in points, scale makes pixels of it
-import sdl;
+import src.native.sdl;
 import std.math;
 
 pub struct Color {

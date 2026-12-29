@@ -1,0 +1,272 @@
+// rows, columns, grids, panes, and what the next widget gets
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.native.access;
+import src.native.sdl;
+import std.math;
+
+pub trait Boxes {}
+
+impl Boxes for base.Ui {
+    // ---- what the next widget gets
+
+    // a tip when the mouse rests on it, a name for screen readers and tests, a key when its text changes or is there
+    // twice, focus to put the keyboard there, and its size. 0 leaves a number as it is
+    func next_is(mut self, tip: str = "", name: str = "", key: str = "", disabled: bool = false, focus: bool = false, width: int = 0, height: int = 0, grow: int = 0) {
+        if len(tip) > 0 {
+            self.next.tip = String.from(tip);
+        }
+        if len(name) > 0 {
+            self.next.name = String.from(name);
+        }
+        if len(key) > 0 {
+            self.next.key = String.from(key);
+        }
+        if disabled {
+            self.next.disabled = true;
+        }
+        if focus {
+            self.next.focus = true;
+        }
+        if width > 0 {
+            self.next.width = float(width);
+        }
+        if height > 0 {
+            self.next.height = float(height);
+        }
+        if grow > 0 {
+            self.next.grow = float(grow);
+        }
+    }
+
+    // everything until the matching end_disabled() can't be used while `on`
+    func begin_disabled(mut self, on: bool = true) {
+        self.disabled = if self.disabled > 0 || on { self.disabled + 1 } else { 0 };
+    }
+
+    func end_disabled(mut self) {
+        self.disabled = max(0, self.disabled - 1);
+    }
+
+    func box_node(mut self, name: str, dir: base.Dir, gap: int, pad: int, look: base.Look) -> base.Node {
+        t = &self.theme;
+        mut n = base.Node { dir, gap: float(gap), pad_x: float(pad), pad_y: float(pad) };
+        match look {
+            base.Look.Plain => {}
+            base.Look.Panel => {
+                n.back = t.panel;
+            }
+            base.Look.Card => {
+                n.back = t.panel;
+                n.edge = t.line;
+                n.radius = t.radius;
+            }
+            base.Look.Sunken => {
+                n.back = t.sunken;
+                n.radius = t.radius;
+            }
+            base.Look.Accent => {
+                n.back = draw.mix(t.panel, t.accent, 0.14);
+                n.edge = draw.mix(t.panel, t.accent, 0.45);
+                n.radius = t.radius;
+            }
+        }
+        n.id = self.id_of(name);
+        return n;
+    }
+
+    // side by side. wrap goes to the next line when there is no room
+    func row(mut self, gap: int = 8, pad: int = 0, grow: int = 0, width: int = 0, height: int = 0, align: base.Align = base.Align.Center, justify: base.Align = base.Align.Start, wrap: bool = false, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node("row", base.Dir.Row, gap, pad, look);
+        n.grow = float(grow);
+        n.fill = true;
+        n.fix_w = base.or_none(width);
+        n.fix_h = base.or_none(height);
+        n.align_ = align;
+        n.justify = justify;
+        n.wrap = wrap;
+        self.open(n);
+    }
+
+    // one below the other
+    func column(mut self, gap: int = 8, pad: int = 0, grow: int = 0, width: int = 0, height: int = 0, align: base.Align = base.Align.Start, justify: base.Align = base.Align.Start, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node("column", base.Dir.Column, gap, pad, look);
+        n.grow = float(grow);
+        n.fill = true;
+        n.fix_w = base.or_none(width);
+        n.fix_h = base.or_none(height);
+        n.align_ = align;
+        n.justify = justify;
+        self.open(n);
+    }
+
+    // on top of each other
+    func layers(mut self, pad: int = 0, grow: int = 0, width: int = 0, height: int = 0, align: base.Align = base.Align.Center, justify: base.Align = base.Align.Center, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node("stack", base.Dir.Stack, 0, pad, look);
+        n.grow = float(grow);
+        n.fill = true;
+        n.fix_w = base.or_none(width);
+        n.fix_h = base.or_none(height);
+        n.align_ = align;
+        n.justify = justify;
+        self.open(n);
+    }
+
+    // cells of the same width
+    func grid(mut self, columns: int, gap: int = 8, pad: int = 0, grow: int = 0, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node("grid", base.Dir.Grid, gap, pad, look);
+        n.columns = max(1, columns);
+        n.grow = float(grow);
+        n.fill = true;
+        self.open(n);
+    }
+
+    func card(mut self, gap: int = 10, pad: int = 16, grow: int = 0, width: int = 0) {
+        self.column(gap, pad, grow, width, 0, base.Align.Start, base.Align.Start, base.Look.Card);
+    }
+
+    // a column that scrolls when there is more in it than fits
+    func scroll(mut self, name: str = "scroll", gap: int = 8, pad: int = 0, grow: int = 1, height: int = 0, sideways: bool = false, look: base.Look = base.Look.Plain) {
+        mut n = self.box_node(name, base.Dir.Column, gap, pad, look);
+        n.grow = float(grow);
+        n.fill = true;
+        n.fix_h = base.or_none(height);
+        n.scroll_y = true;
+        n.scroll_x = sideways;
+        i = self.open(n);
+        self.say(i, access.info(access.Role.Scroll));
+    }
+
+    // scrolls to the end of the scroll it is in, for logs and chats
+    func scroll_to_end(mut self) {
+        for k in len(self.stack)..0 step -1 {
+            n = self.nodes[self.stack[k - 1]];
+            if n.scroll_y {
+                self.state(n.id).want_y = 10000000.0;
+                self.busy();
+                return;
+            }
+        }
+    }
+
+    func space(mut self, size: int = 8) {
+        self.add(base.Node { fix_w: float(size), fix_h: float(size) });
+    }
+
+    // takes the room that is left, so what follows goes to the other side
+    func push(mut self) {
+        self.add(base.Node { grow: 1.0 });
+    }
+
+    func separator(mut self) {
+        c = self.theme.line;
+        if self.nodes[self.top()].dir == base.Dir.Row {
+            self.add(base.Node { fix_w: 1.0, fix_h: self.theme.size * 1.4, back: c });
+        } else {
+            self.add(base.Node { fix_h: 1.0, fill: true, back: c });
+        }
+    }
+
+    // two panes with a bar between them that can be dragged. the first pane comes now, then split_next(), then end()
+    func split(mut self, name: str, size: int = 240, down: bool = false) {
+        mut n = self.box_node(name, if down { base.Dir.Column } else { base.Dir.Row }, 0, 0, base.Look.Plain);
+        n.grow = 1.0;
+        n.fill = true;
+        id = n.id;
+        if self.state(id).number <= 0.0 {
+            self.state(id).number = float(size);
+        }
+        whole = self.rect_of(id);
+        most = max(80.0, (if down { whole.h } else { whole.w }) - 80.0);
+        bar = fonts.hash_int(id, 5);
+        d = self.did(bar);
+        if d.down {
+            self.state(id).number = if down { self.mouse_y - whole.y } else { self.mouse_x - whole.x };
+        }
+        if d.focus {
+            by = if self.take_key(if down { sdl.SDLK_UP } else { sdl.SDLK_LEFT }) { -20.0 } else if self.take_key(if down { sdl.SDLK_DOWN } else { sdl.SDLK_RIGHT }) { 20.0 } else { 0.0 };
+            self.state(id).number = self.state(id).number + by;
+        }
+        if whole.w > 0.0 {
+            self.state(id).number = self.state(id).number.clamp(60.0, most);
+        }
+        now = self.state(id).number;
+        self.open(n);
+        mut first = base.Node { id: fonts.hash_int(id, 1), clip: true, fill: true };
+        if down {
+            first.fix_h = now;
+        } else {
+            first.fix_w = now;
+        }
+        self.open(first);
+    }
+
+    func split_next(mut self) {
+        self.end();
+        i = self.top();
+        id = self.nodes[i].id;
+        down = self.nodes[i].dir == base.Dir.Column;
+        bar = fonts.hash_int(id, 5);
+        d = self.did(bar);
+        if d.hover || d.down {
+            self.cursor = int(if down { sdl.SDL_SYSTEM_CURSOR_NS_RESIZE } else { sdl.SDL_SYSTEM_CURSOR_EW_RESIZE });
+        }
+        k = self.add(base.Node { id: bar, fix_w: if down { -1.0 } else { 7.0 }, fix_h: if down { 7.0 } else { -1.0 }, fill: true, dir: base.Dir.Stack, hit: true, focusable: true, scroll_y: false, grow: 0.0 });
+        // a bar has nothing in it, but is as long as the panes
+        if !down {
+            self.nodes[k].min_h = self.rect_of(id).h;
+        }
+        c = if d.hover || d.down { self.theme.accent } else { self.theme.line };
+        if down {
+            self.draw_on(k, base.Shape.Box(base.px(0.0), base.px(3.0), base.part(1.0), base.px(1.0), 0.0, c));
+        } else {
+            self.draw_on(k, base.Shape.Box(base.px(3.0), base.px(0.0), base.px(1.0), base.part(1.0), 0.0, c));
+        }
+        self.say(k, access.info(access.Role.Splitter, "resize"));
+        self.open(base.Node { id: fonts.hash_int(id, 2), grow: 1.0, clip: true, fill: true });
+    }
+
+    // ends the second pane and the split
+    func split_end(mut self) {
+        self.end();
+        self.end();
+    }
+
+    // a title that opens and closes what is below it: if ui.section("More") { ...; ui.end(); }
+    func section(mut self, title: str, open: bool = false) -> bool {
+        id = self.id_of(title);
+        if self.state(id).whole == 0 {
+            self.state(id).whole = if open { 2 } else { 1 };
+        }
+        d = self.did(id);
+        mut now = self.state(id).whole == 2;
+        if d.clicked || (d.focus && self.take_key(if now { sdl.SDLK_LEFT } else { sdl.SDLK_RIGHT })) {
+            now = !now;
+            self.state(id).whole = if now { 2 } else { 1 };
+        }
+        turn = self.slide(id, if now { 1.0 } else { 0.0 });
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 6.0, pad_x: 4.0, align_: base.Align.Center, fill: true, fix_h: self.theme.control, radius: 6.0, hit: true, focusable: true, press: true, back: self.over_color(&d) });
+        mut said = access.info(access.Role.Button, title);
+        said.expanded = if now { 1 } else { 0 };
+        self.say(i, said);
+        self.arrow(turn);
+        self.words_node(self.words_of(title, 600, self.theme.text), base.Node { grow: 1.0 });
+        self.end();
+        if now {
+            self.open(base.Node { id: fonts.hash_int(id, 1), gap: 8.0, pad_x: 24.0, pad_y: 4.0, fill: true });
+        }
+        return now;
+    }
+
+    // a small arrow that turns from right to down
+    func arrow(mut self, turn: float) {
+        k = self.add(base.Node { fix_w: 16.0, fix_h: 16.0 });
+        a = turn * math.PI / 2.0;
+        mut points: Vec[draw.Point] = Vec.new();
+        for p in Vec.from([draw.at(-2.2, -4.0), draw.at(2.0, 0.0), draw.at(-2.2, 4.0)]) {
+            points.push(draw.at(8.0 + p.x * math.cos(a) - p.y * math.sin(a), 8.0 + p.x * math.sin(a) + p.y * math.cos(a)));
+        }
+        self.draw_on(k, base.Shape.Line(points, 1.6, self.theme.quiet, false));
+    }
+}
