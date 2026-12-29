@@ -11,6 +11,13 @@ import std.math;
 
 pub trait Fields {}
 
+// a part of a text in a color of its own, from and to are bytes
+pub struct Mark {
+    from: int,
+    to: int,
+    color: draw.Color,
+}
+
 struct Line {
     from: int,
     to: int,
@@ -29,11 +36,13 @@ struct How {
     code: bool = false,
     read_only: bool = false,
     wrap: bool = true,
+    numbers: bool = false,
     frame: bool = true,
     icon: icons.Icon = icons.Icon.None,
     role: access.Role = access.Role.Field,
     height: float = 0.0,
     grow: float = 0.0,
+    marks: Vec[Mark] = Vec.new(),
 }
 
 func dots(n: int) -> String {
@@ -59,9 +68,9 @@ impl Fields for base.Ui {
         return self.enter;
     }
 
-    // many lines. code has letters of one width and takes the tab key, shift and tab leaves it
-    func area(mut self, name: str, text: &mut String, hint: str = "", height: int = 140, grow: int = 0, code: bool = false, wrap: bool = true, read_only: bool = false) -> bool {
-        return self.write(name, text, hint, How { many: true, code, wrap, read_only, height: float(height), grow: float(grow), role: access.Role.Area }).changed;
+    // many lines. numbers counts them at the side, marks are colors for parts of the text, in order. code has letters of one width and takes the tab key, shift and tab leaves it
+    func area(mut self, name: str, text: &mut String, hint: str = "", height: int = 140, grow: int = 0, code: bool = false, wrap: bool = true, read_only: bool = false, numbers: bool = false, marks: &Vec[Mark] = &Vec.new()) -> bool {
+        return self.write(name, text, hint, How { many: true, code, wrap, read_only, numbers, marks: marks.clone(), height: float(height), grow: float(grow), role: access.Role.Area }).changed;
     }
 
     // a text that can be selected and copied
@@ -199,12 +208,20 @@ impl Fields for base.Ui {
 
         // ---- the box
         frame = how.frame;
+        problem = self.next.problem.clone();
+        // the box keeps its number with and without a problem, so what is written there stays
+        if len(problem) > 0 {
+            self.open_problem(id, how.grow);
+        }
         said_name = if len(self.next.name) > 0 { self.next.name.clone() } else { String.from(name) };
         mut n = base.Node {
             id, dir: base.Dir.Row, gap: 8.0, pad_x: if frame { 11.0 } else { 0.0 }, pad_y: if frame && how.many { 8.0 } else { 0.0 }, align_: if how.many { base.Align.Start } else { base.Align.Center },
             back: if frame { t.panel.fade(if off { 0.5 } else { 1.0 }) } else { draw.Color {} }, edge: if !frame { draw.Color {} } else if d.focus { t.accent } else if d.hover { draw.mix(t.line, t.accent, 0.5) } else { t.line },
             radius: if frame { t.radius } else { 2.0 }, hit: true, focusable: true, ring: frame && !how.read_only, fill: true, min_w: if how.role == access.Role.Number { 56.0 } else { 80.0 }, takes_tab: how.code && !how.read_only, takes_enter: how.many,
         };
+        if len(problem) > 0 {
+            n.edge = t.danger;
+        }
         n.grow = if self.nodes[self.top()].dir == base.Dir.Row { 1.0 } else { how.grow };
         if !how.many {
             n.fix_h = t.control;
@@ -218,7 +235,8 @@ impl Fields for base.Ui {
         box = self.open(n);
         told = if how.password { dots(len(edit.letters(*text)) - 1) } else { text.clone() };
         mut said = access.info(how.role, said_name, told);
-        said.hint = String.from(hint);
+        said.hint = if len(problem) > 0 { problem.clone() } else { String.from(hint) };
+        said.wrong = len(problem) > 0;
         said.read_only = how.read_only;
         said.disabled = off;
         said.from = if how.password { from } else { self.edits[id].anchor };
@@ -236,7 +254,10 @@ impl Fields for base.Ui {
         }
         scrolls = how.many && how.height >= 0.0;
         if scrolls {
-            self.open(base.Node { id: fonts.hash_int(id, 2), dir: base.Dir.Column, grow: 1.0, fill: true, scroll_y: true, scroll_x: !how.wrap, clip: true });
+            self.open(base.Node { id: fonts.hash_int(id, 2), dir: if how.numbers { base.Dir.Row } else { base.Dir.Column }, grow: 1.0, fill: true, scroll_y: true, scroll_x: !how.wrap, clip: true });
+            if how.numbers {
+                self.line_numbers(&lines, view_top(self.rect_of(fonts.hash_int(id, 2)), r), size, face, caret, whole);
+            }
         }
         view = if scrolls { self.rect_of(fonts.hash_int(id, 2)) } else { r };
         mut left = 0.0;
@@ -298,8 +319,10 @@ impl Fields for base.Ui {
                     self.draw_on(k, base.Shape.Box(base.px(q.x - left), base.px(l.y + q.y), base.px(q.w), base.px(q.h), 2.0, t.selection));
                 }
             }
-            if l.to > l.from {
+            if l.to > l.from && len(how.marks) == 0 {
                 self.draw_on(k, base.Shape.Text(laid, base.px(0.0 - left), base.px(l.y), ink));
+            } else if l.to > l.from {
+                self.colored(k, &laid, &l, &how.marks, 0.0 - left, high, ink);
             }
             if under_from >= l.from && under_to <= l.to && under_to > under_from {
                 for q in self.marked(&laid, under_from - l.from, under_to - l.from, false, high) {
@@ -329,7 +352,123 @@ impl Fields for base.Ui {
             self.edit_menu(id, text, &how);
         }
         self.last = box;
+        if len(problem) > 0 {
+            self.close_problem(problem);
+            self.last = box;
+        }
         return Wrote { changed: *text != old, entered };
+    }
+
+    // a column around the field, with what is wrong below it
+    func open_problem(mut self, id: uint, grow: float) {
+        mut kept = self.next.clone();
+        self.next.tip = String.new();
+        self.next.focus = false;
+        self.open(base.Node { id: fonts.hash_int(id, 40), gap: 4.0, fill: true, grow: if self.nodes[self.top()].dir == base.Dir.Row { 1.0 } else { grow } });
+        kept.width = -1.0;
+        kept.height = -1.0;
+        kept.grow = -1.0;
+        kept.problem = String.new();
+        self.next = kept;
+    }
+
+    func close_problem(mut self, problem: str) {
+        self.row(gap: 5);
+        self.icon(icons.Icon.Error, 14, base.Tone.Danger);
+        self.next_is(key: "problem");
+        self.label(problem, size: int(self.theme.size) - 2, tone: base.Tone.Danger);
+        self.end();
+        self.end();
+    }
+
+    // the numbers at the side of a code area, they stay when the lines go sideways
+    func line_numbers(mut self, lines: &Vec[Line], top: float, size: float, face: fonts.Face, caret: int, whole: float) {
+        t = self.theme;
+        digits = max(2, len(to_string(len(lines))));
+        wide = self.lay("0", size, 400, face).w;
+        room = wide * float(digits) + 14.0;
+        k = self.add(base.Node { fix_w: room, min_w: room, fix_h: whole, stick: true, back: t.panel });
+        now = self.line_with(lines, caret);
+        for n in self.line_near(lines, top - 40.0)..len(lines) {
+            if lines[n].y > top + self.surfaces[self.here].h {
+                break;
+            }
+            text = self.lay(to_string(n + 1), size, 400, face);
+            self.draw_on(k, base.Shape.Text(text, base.px(room - 14.0 - text.w), base.px(lines[n].y), if n == now { t.text } else { t.quiet.fade(0.7) }));
+        }
+    }
+
+    // the last line that starts above a height
+    func line_near(&self, lines: &Vec[Line], y: float) -> int {
+        mut a = 0;
+        mut b = len(lines) - 1;
+        while a < b {
+            m = (a + b + 1) / 2;
+            if lines[m].y <= y {
+                a = m;
+            } else {
+                b = m - 1;
+            }
+        }
+        return a;
+    }
+
+    // one line in pieces, each one in its color
+    func colored(mut self, k: int, laid: &fonts.Laid, l: &Line, marks: &Vec[Mark], x: float, high: float, ink: draw.Color) {
+        // the first mark that ends behind the start of the line
+        mut a = 0;
+        mut b = len(marks);
+        while a < b {
+            m = (a + b) / 2;
+            if marks[m].to <= l.from {
+                a = m + 1;
+            } else {
+                b = m;
+            }
+        }
+        mut at = l.from;
+        while at < l.to {
+            mut end = l.to;
+            mut c = ink;
+            if a < len(marks) && marks[a].from < l.to {
+                if marks[a].from > at {
+                    end = marks[a].from;
+                } else {
+                    end = min(l.to, marks[a].to);
+                    c = marks[a].color;
+                    a += 1;
+                }
+            }
+            if end > at {
+                for q in self.marked(laid, at - l.from, end - l.from, false, high) {
+                    self.draw_on(k, base.Shape.Part(laid.clone(), x, l.y, draw.Rect { x: q.x + x, y: l.y + q.y - 1.0, w: q.w, h: q.h + 2.0 }, c));
+                }
+            }
+            at = max(end, at);
+        }
+    }
+
+    // ---- what is picked in a field, from outside. ask with the same name in the same place
+
+    // picks a part of the text and scrolls to it, for a search or for the place of a mistake
+    func select_text(mut self, name: str, from: int, to: int) {
+        id = self.named(name);
+        if !self.edits.contains(id) {
+            self.edits.insert(id, edit.new());
+        }
+        self.edits[id].select(from, to);
+        self.set_focus(id, false);
+        self.state(fonts.hash_int(id, 1)).whole = 1;
+        self.again = 2;
+    }
+
+    // the bytes that are picked, both the same when it is only a cursor
+    func selection(mut self, name: str) -> (int, int) {
+        id = self.named(name);
+        if !self.edits.contains(id) {
+            return (0, 0);
+        }
+        return (self.edits[id].from(), self.edits[id].to());
     }
 
     func shift_down(&self) -> bool {
@@ -463,6 +602,26 @@ impl Fields for base.Ui {
         some = self.edits[id].has_selection();
         secret = how.password && !show;
         c = k.code;
+        if how.code && !how.read_only {
+            let (a, b) = (self.edits[id].from(), self.edits[id].to());
+            lines = text.slice(a, b).contains("\n");
+            if c == sdl.SDLK_TAB && !k.shift {
+                if lines {
+                    self.edits[id].shift_lines(text, false);
+                } else {
+                    self.edits[id].write(text, "    ");
+                }
+                return true;
+            }
+            if k.ctrl && (c == sdl.SDLK_RIGHTBRACKET || c == sdl.SDLK_LEFTBRACKET) {
+                self.edits[id].shift_lines(text, c == sdl.SDLK_LEFTBRACKET);
+                return true;
+            }
+            if k.alt && !k.ctrl && (c == sdl.SDLK_UP || c == sdl.SDLK_DOWN) {
+                self.edits[id].move_lines(text, c == sdl.SDLK_UP);
+                return true;
+            }
+        }
         if c == sdl.SDLK_LEFT || c == sdl.SDLK_RIGHT {
             left = c == sdl.SDLK_LEFT;
             to = if far {
@@ -534,10 +693,6 @@ impl Fields for base.Ui {
                 }
                 self.edits[id].write(text, add);
             }
-            return true;
-        }
-        if how.code && c == sdl.SDLK_TAB && !k.shift && !how.read_only {
-            self.edits[id].write(text, "    ");
             return true;
         }
         if !k.ctrl || k.alt {
@@ -724,6 +879,10 @@ impl Fields for base.Ui {
         *value = n;
         return change;
     }
+}
+
+func view_top(view: draw.Rect, r: draw.Rect) -> float {
+    return if view.h > 0.0 { max(0.0, view.y - r.y) } else { 0.0 };
 }
 
 func count_before(starts: &Vec[int], at: int) -> int {

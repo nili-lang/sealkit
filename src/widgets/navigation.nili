@@ -1,0 +1,86 @@
+// finding the way: where am I, and which page
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.native.access;
+import src.native.sdl;
+
+pub trait Navigation {}
+
+impl Navigation for base.Ui {
+    // the way to where the person is. the number of the one that was clicked, or -1. the last one is here already
+    func crumbs(mut self, name: str, names: &Vec[String]) -> int {
+        mut out = -1;
+        id = self.id_of(name);
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 2.0, align_: base.Align.Center, wrap: true });
+        self.say(i, access.info(access.Role.Group, name));
+        for k, n in names {
+            if k > 0 {
+                self.icon(icons.Icon.Right, 13, base.Tone.Quiet);
+            }
+            if k == len(names) - 1 {
+                self.words_node(self.words_of(n, 600, self.theme.text), base.Node { pad_x: 6.0 });
+                break;
+            }
+            one = fonts.hash_int(id, k + 1);
+            d = self.did(one);
+            if d.hover {
+                self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+            }
+            j = self.words_node(self.words_of(n, 400, self.theme.quiet), base.Node { id: one, pad_x: 6.0, pad_y: 3.0, radius: 5.0, hit: true, focusable: true, press: true, back: self.over_color(&d) });
+            self.say(j, access.info(access.Role.Link, n));
+            if d.clicked {
+                out = k;
+            }
+        }
+        self.end();
+        return out;
+    }
+
+    // page numbers with an arrow at each end, page counts from 0
+    func pager(mut self, name: str, page: &mut int, count: int) -> bool {
+        old = *page;
+        *page = page.clamp(0, max(0, count - 1));
+        t = self.theme;
+        id = self.id_of(name);
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 4.0, align_: base.Align.Center });
+        self.say(i, access.info(access.Role.Group, name));
+        self.next_is(disabled: *page == 0);
+        if self.icon_button(icons.Icon.Left, f"{name} -", small: true) {
+            *page -= 1;
+        }
+        // the first, the last, and those around the open one
+        mut before = -1;
+        for k in 0..count {
+            if k != 0 && k != count - 1 && abs(k - *page) > 1 {
+                continue;
+            }
+            if k > before + 1 {
+                self.label("…", tone: base.Tone.Quiet);
+            }
+            before = k;
+            one = fonts.hash_int(id, k + 1);
+            d = self.did(one);
+            on = k == *page;
+            j = self.open(base.Node { id: one, dir: base.Dir.Row, fix_h: t.control - 6.0, min_w: t.control - 6.0, pad_x: 6.0, justify: base.Align.Center, align_: base.Align.Center, radius: 6.0, hit: true, focusable: true, press: true, back: if on { draw.mix(t.panel, t.accent, 0.2) } else { self.over_color(&d) } });
+            mut said = access.info(access.Role.Button, f"{name} {k + 1}");
+            said.selected = if on { 1 } else { 0 };
+            self.say(j, said);
+            self.words_node(self.words_of(to_string(k + 1), if on { 700 } else { 400 }, t.text), base.Node {});
+            self.end();
+            if d.clicked {
+                *page = k;
+            }
+        }
+        self.next_is(disabled: *page >= count - 1);
+        if self.icon_button(icons.Icon.Right, f"{name} +", small: true) {
+            *page += 1;
+        }
+        self.end();
+        if *page != old {
+            self.again = 2;
+        }
+        return *page != old;
+    }
+}

@@ -45,7 +45,144 @@ ikwid func send(event: int, text: str) {
     sdl.SDL_PushEvent(ptr_to(e));
 }
 
+// lets a thread wake a window that sleeps because nothing happens
+pub struct Waker {
+    event: int,
+}
+
+impl Waker {
+    // from any thread. the window builds one more frame soon
+    func wake(&self) {
+        if self.event == 0 {
+            return;
+        }
+        ikwid {
+            mut e = sdl.SDL_Event { user: sdl.SDL_UserEvent { type_: u32(self.event), code: 1001 } };
+            sdl.SDL_PushEvent(ptr_to(e));
+        }
+    }
+}
+
+// the picture of the mouse
+pub enum Pointer {
+    Arrow,
+    Hand,
+    Text,
+    Cross,
+    Move,
+    Sideways,
+    UpDown,
+    Forbidden,
+    Busy,
+}
+
+// width, height, left, top, and 1 when it filled the screen
+func read_place(file: str) -> Vec[int] {
+    mut out: Vec[int] = Vec.new();
+    if let Ok(text) = read_file(file) {
+        for part in text.words() {
+            out.push(parse_int(part).unwrap_or(0).clamp(-100000, 100000));
+        }
+    }
+    while len(out) < 5 {
+        out.push(0);
+    }
+    return out;
+}
+
 impl System for base.Ui {
+    // ---- work on other threads
+
+    // give it to a thread, and call wake() there when something new is in a channel or a mutex
+    func waker(&self) -> Waker {
+        return Waker { event: if self.headless { 0 } else { int(self.event) } };
+    }
+
+    // ---- small things
+
+    // goes to a value over a few frames, for something that should move. the name is its own, like that of a widget
+    func animate(mut self, name: str, to: float, speed: float = 14.0) -> float {
+        id = fonts.hash_int(self.named(name), 88);
+        return self.slide(id, to, speed);
+    }
+
+    // the mouse looks like this in this frame, ask ui.hovered() first
+    func pointer(mut self, look: Pointer) {
+        self.cursor = int(match look {
+            Pointer.Arrow => sdl.SDL_SYSTEM_CURSOR_DEFAULT,
+            Pointer.Hand => sdl.SDL_SYSTEM_CURSOR_POINTER,
+            Pointer.Text => sdl.SDL_SYSTEM_CURSOR_TEXT,
+            Pointer.Cross => sdl.SDL_SYSTEM_CURSOR_CROSSHAIR,
+            Pointer.Move => sdl.SDL_SYSTEM_CURSOR_MOVE,
+            Pointer.Sideways => sdl.SDL_SYSTEM_CURSOR_EW_RESIZE,
+            Pointer.UpDown => sdl.SDL_SYSTEM_CURSOR_NS_RESIZE,
+            Pointer.Forbidden => sdl.SDL_SYSTEM_CURSOR_NOT_ALLOWED,
+            Pointer.Busy => sdl.SDL_SYSTEM_CURSOR_WAIT,
+        });
+    }
+
+    // writes down where the first window is, for the next time. see the remember of sealkit.open
+    func keep_place(mut self) {
+        if len(self.place_name) == 0 || self.headless || len(self.surfaces) == 0 {
+            return;
+        }
+        window = self.surfaces[0].window;
+        mut w: i32 = 0;
+        mut h: i32 = 0;
+        mut x: i32 = 0;
+        mut y: i32 = 0;
+        ikwid {
+            flags = uint(sdl.SDL_GetWindowFlags(window));
+            if flags & (uint(sdl.SDL_WINDOW_MINIMIZED) | uint(sdl.SDL_WINDOW_FULLSCREEN)) != 0 {
+                return;
+            }
+            sdl.SDL_GetWindowSize(window, ptr_to(w), ptr_to(h));
+            sdl.SDL_GetWindowPosition(window, ptr_to(x), ptr_to(y));
+            wide = flags & uint(sdl.SDL_WINDOW_MAXIMIZED) != 0;
+            name = self.place_name.clone();
+            self.place_name = String.new();
+            file = f"{self.data_folder(name)}window.txt";
+            if wide {
+                // the size it has when it isn't as big as the screen is still in the file
+                old = read_place(file);
+                write_file(file, f"{old[0]} {old[1]} {old[2]} {old[3]} 1").is_ok();
+                return;
+            }
+            write_file(file, f"{int(w)} {int(h)} {int(x)} {int(y)} 0").is_ok();
+        }
+    }
+
+    func place_back(mut self, name: str) {
+        self.place_name = String.from(name);
+        if self.headless {
+            return;
+        }
+        p = read_place(f"{self.data_folder(name)}window.txt");
+        window = self.surfaces[0].window;
+        ikwid {
+            if p[0] >= 100 && p[1] >= 80 {
+                sdl.SDL_SetWindowSize(window, i32(p[0]), i32(p[1]));
+                // a screen that was unplugged would hide the window
+                mid = sdl.SDL_Point { x: i32(p[2] + p[0] / 2), y: i32(p[3] + 20) };
+                mut n: i32 = 0;
+                all = sdl.SDL_GetDisplays(ptr_to(n));
+                for i in 0..int(n) {
+                    mut b = sdl.SDL_Rect { x: 0, y: 0, w: 0, h: 0 };
+                    sdl.SDL_GetDisplayBounds(all.offset(i).read(), ptr_to(b));
+                    if mid.x >= b.x && mid.x < b.x + b.w && mid.y >= b.y && mid.y < b.y + b.h {
+                        sdl.SDL_SetWindowPosition(window, i32(p[2]), i32(p[3]));
+                        break;
+                    }
+                }
+                sdl.SDL_free(ptr_from(uint(all)));
+            }
+            if p[4] == 1 {
+                sdl.SDL_MaximizeWindow(window);
+            }
+        }
+        self.measure(0);
+    }
+
     // ---- windows
 
     // one more window: if ui.window("Settings", &mut open) { ...; ui.end(); }
@@ -215,15 +352,30 @@ impl System for base.Ui {
         self.queue.push(base.Input.Resize);
     }
 
-    // the words sealkit has itself: "en" or "tr". for others fill ui.words
+    // the words sealkit has itself: en, tr, de, fr, es, it, pt, nl, pl, ru, ja or zh. for others fill ui.words
     func set_language(mut self, code: str) -> bool {
-        match code {
-            "en" => { self.words = language.english(); }
-            "tr" => { self.words = language.turkish(); }
-            _ => { return false; }
+        if let Some(w) = language.words(code) {
+            self.words = w;
+            self.again = 2;
+            return true;
         }
-        self.again = 2;
-        return true;
+        return false;
+    }
+
+    // the language of the system, when sealkit has it
+    func follow_language(mut self) -> bool {
+        mut code = String.from("en");
+        ikwid {
+            mut n: i32 = 0;
+            all = sdl.SDL_GetPreferredLocales(ptr_to(n));
+            if uint(all) != 0 {
+                if int(n) > 0 {
+                    code = from_c(all.read().read().language);
+                }
+                sdl.SDL_free(ptr_from(uint(all)));
+            }
+        }
+        return self.set_language(code);
     }
 
     // font files for the text and for code. "" leaves one as it is

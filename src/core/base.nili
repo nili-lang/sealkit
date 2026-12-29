@@ -80,6 +80,10 @@ pub enum Shape {
     Text(fonts.Laid, Span, Span, draw.Color),
     Icon(icons.Icon, Span, Span, float, draw.Color),
     Image(*sdl.SDL_Texture, float, draw.Color),
+    // a picture at a place of its own
+    Photo(*sdl.SDL_Texture, Span, Span, Span, Span, float, draw.Color),
+    // the part of a text that lies in a box, for letters in another color
+    Part(fonts.Laid, float, float, draw.Rect, draw.Color),
     Blend(Span, Span, Span, Span, draw.Color, draw.Color, draw.Color, draw.Color),
 }
 
@@ -127,6 +131,8 @@ pub struct Node {
     scroll_y: bool = false,
     clip: bool = false,
     no_bar: bool = false,
+    // stays where it is while the others go sideways
+    stick: bool = false,
     // on top, but the mouse goes through
     passes: bool = false,
     // a second widget on the right edge, for the width of a column
@@ -283,6 +289,7 @@ pub struct Picture {
     texture: *sdl.SDL_Texture,
     w: float,
     h: float,
+    seen: int = 0,
 }
 
 // what the next widget gets on top of what it is
@@ -290,6 +297,8 @@ pub struct Extra {
     tip: String,
     name: String,
     key: String,
+    // what is wrong with it, shown below a field
+    problem: String,
     disabled: bool = false,
     // the keyboard goes there
     focus: bool = false,
@@ -382,7 +391,21 @@ pub struct Ui {
     edits: Map[uint, edit.Edit],
     slides: Map[uint, Slide],
     pictures: Map[String, Picture],
+    // files that can't be read, and when to look again
+    missing: Map[String, int],
+    // the tab whose cross was clicked in this frame
+    shut_tab: int = -1,
+    inspecting: bool = false,
+    // the name the place of the window is kept under
+    place_name: String,
+    // a finger: it scrolls what is under it
+    touch: bool = false,
+    panning: bool = false,
+    pan_x: float = 0.0,
+    pan_y: float = 0.0,
+    pan_at: int = 0,
     popups: Vec[Popup],
+    // whose menu the last press closed, so the click that comes with it doesn't open it again
     just_closed: uint = 0,
     toasts: Vec[Toast],
     disabled: int = 0,
@@ -449,7 +472,7 @@ pub struct Ui {
 }
 
 pub func plain_next() -> Extra {
-    return Extra { tip: String.new(), name: String.new(), key: String.new() };
+    return Extra { tip: String.new(), name: String.new(), key: String.new(), problem: String.new() };
 }
 
 pub ikwid func why() -> String {
@@ -500,6 +523,8 @@ pub func make(headless: bool) -> Ui {
             edits: Map.new(),
             slides: Map.new(),
             pictures: Map.new(),
+            missing: Map.new(),
+            place_name: String.new(),
             popups: Vec.new(),
             toasts: Vec.new(),
             queue: Vec.new(),
@@ -663,7 +688,6 @@ impl Ui {
         self.acted = 0;
         self.act_code = -1;
         self.drop_done = false;
-        self.just_closed = 0;
         mut stop = false;
         while len(self.queue) > 0 && !stop {
             e = self.queue.remove(0);
@@ -723,6 +747,7 @@ impl Ui {
         self.last = -1;
         self.pen = -1;
         self.cursor = 0;
+        self.shut_tab = -1;
         self.disabled = 0;
         self.text_wanted = false;
         self.building = true;
@@ -769,6 +794,11 @@ impl Ui {
             id = fonts.hash_int(id, n);
         }
         return max(id, 1000000);
+    }
+
+    // the number a widget of that name has here, without saying it again
+    func named(&self, name: str) -> uint {
+        return max(fonts.hash(wrapping_mul(self.nodes[self.top()].id, 31), name), 1000000);
     }
 
     func add(mut self, node: Node) -> int {
@@ -1125,6 +1155,14 @@ impl Ui {
             self.states.remove(id);
             self.edits.remove(id);
         }
+        for key in self.pictures.keys() {
+            if self.pictures[key].seen < old {
+                ikwid {
+                    sdl.SDL_DestroyTexture(self.pictures[key].texture);
+                }
+                self.pictures.remove(key);
+            }
+        }
         mut slid: Vec[uint] = Vec.new();
         for id, s in self.slides {
             if s.seen < old {
@@ -1139,6 +1177,7 @@ impl Ui {
 
 impl Drop for Ui {
     func drop(mut self) {
+        self.keep_place();
         if self.tray_now.raw != 0 {
             ikwid {
                 sdl.SDL_DestroyTray(ptr_from(self.tray_now.raw));

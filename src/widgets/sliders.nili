@@ -1,6 +1,7 @@
 // sliders, and how far something is
 import src.core.base;
 import src.graphics.draw;
+import src.graphics.fonts;
 import src.native.access;
 import src.native.sdl;
 import std.math;
@@ -63,6 +64,95 @@ impl Sliders for base.Ui {
             self.again = 2;
         }
         return *value != old;
+    }
+
+    // two knobs for a part of the way, from the first number to the second
+    func slider_range(mut self, name: str, value: &mut (float, float), low: float, high: float, step: float = 0.0, width: int = 0) -> bool {
+        id = self.id_of(name);
+        t = self.theme;
+        r = self.rect_of(id);
+        old_a = value.0;
+        old_b = value.1;
+        by = if step > 0.0 { step } else { (high - low) / 100.0 };
+        size = max(high - low, 0.000000001);
+        see = if self.is_disabled() { 0.5 } else { 1.0 };
+        long = max(1.0, r.w - 18.0);
+        ends = [fonts.hash_int(id, 1), fonts.hash_int(id, 2)];
+        grabbed = fonts.hash_int(id, 3);
+        box = self.open(base.Node { id, dir: base.Dir.Stack, fix_h: 26.0, fix_w: base.or_none(width), min_w: 90.0, grow: 1.0, fill: true, hit: true });
+        self.say(box, access.info(access.Role.Group, name));
+        // a press between the knobs takes the one that is nearer
+        d = self.did(id);
+        if (d.down || self.active == ends[0] || self.active == ends[1]) && self.held && r.w > 20.0 {
+            at = low + size * ((self.mouse_x - r.x - 9.0) / long).clamp(0.0, 1.0);
+            if self.pressed {
+                first = abs(at - value.0) < abs(at - value.1) || (value.0 == value.1 && at < value.0);
+                k = if self.active == ends[0] || (self.active == id && first) { 0 } else { 1 };
+                self.state(grabbed).whole = k;
+                self.set_focus(ends[k], false);
+            }
+            if self.state(grabbed).whole == 0 {
+                value.0 = min(at, value.1);
+            } else {
+                value.1 = max(at, value.0);
+            }
+        }
+        for k in [0, 1] {
+            if self.focus == ends[k] {
+                move = if self.take_key(sdl.SDLK_RIGHT) || self.take_key(sdl.SDLK_UP) { by } else if self.take_key(sdl.SDLK_LEFT) || self.take_key(sdl.SDLK_DOWN) { 0.0 - by } else { 0.0 };
+                if k == 0 {
+                    value.0 = min(value.0 + move, value.1);
+                } else {
+                    value.1 = max(value.1 + move, value.0);
+                }
+            }
+            if k == 0 {
+                self.asked_number(ends[k], &mut value.0, by);
+            } else {
+                self.asked_number(ends[k], &mut value.1, by);
+            }
+        }
+        if step > 0.0 && (value.0 != old_a || value.1 != old_b) {
+            value.0 = low + math.round((value.0 - low) / step) * step;
+            value.1 = low + math.round((value.1 - low) / step) * step;
+        }
+        value.0 = (value.0).clamp(low, high);
+        value.1 = (value.1).clamp(low, high);
+        if value.0 > value.1 {
+            value.0 = value.1;
+        }
+        from = (value.0 - low) / size;
+        to = (value.1 - low) / size;
+        self.draw_on(box, base.Shape.Box(base.px(0.0), base.px(10.5), base.part(1.0), base.px(5.0), 2.5, draw.mix(t.line, t.quiet, 0.2).fade(see)));
+        self.draw_on(box, base.Shape.Box(base.part(from, 9.0 - 18.0 * from), base.px(10.5), base.part(to - from, 0.0 - 18.0 * (to - from)), base.px(5.0), 2.5, t.accent.fade(see)));
+        for k in [0, 1] {
+            part = if k == 0 { from } else { to };
+            e = self.did(ends[k]);
+            if e.hover {
+                self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+            }
+            // a node as wide as the place of the knob, so the keyboard sees both
+            self.open(base.Node { dir: base.Dir.Row, fill: true, fix_h: 26.0 });
+            self.add(base.Node { fix_w: long * part });
+            i = self.add(base.Node { id: ends[k], fix_w: 18.0, fix_h: 26.0, hit: true, focusable: true, radius: 9.0 });
+            grown = self.slide(ends[k], if e.down { 1.0 } else if e.hover { 0.5 } else { 0.0 });
+            wide = 16.0 + 3.0 * grown;
+            self.draw_on(i, base.Shape.Box(base.px(9.0 - wide / 2.0), base.px(13.0 - wide / 2.0), base.px(wide), base.px(wide), wide / 2.0, t.accent));
+            self.draw_on(i, base.Shape.Box(base.px(12.0 - wide / 2.0), base.px(16.0 - wide / 2.0), base.px(wide - 6.0), base.px(wide - 6.0), wide / 2.0 - 3.0, t.panel));
+            mut said = access.info(access.Role.Slider, f"{name} {if k == 0 { "from" } else { "to" }}");
+            said.numeric = true;
+            said.now = if k == 0 { value.0 } else { value.1 };
+            said.low = low;
+            said.high = high;
+            self.say(i, said);
+            self.end();
+        }
+        self.end();
+        if value.0 != old_a || value.1 != old_b {
+            self.again = 2;
+            return true;
+        }
+        return false;
     }
 
     func slider_int(mut self, name: str, value: &mut int, low: int, high: int, step: int = 1, width: int = 0) -> bool {

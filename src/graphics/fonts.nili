@@ -7,6 +7,8 @@ import std.fs;
 pub enum Face {
     Text,
     Mono,
+    // a text that leans
+    Slanted,
 }
 
 pub struct Laid {
@@ -294,8 +296,15 @@ impl Fonts {
             }
             sdl.TTF_SetFontHinting(font, sdl.TTF_HINTING_LIGHT_SUBPIXEL);
             // a mac has one file with every weight in it, and SDL only sees the first
+            mut style: u32 = 0;
             if weight >= 600 && sdl.TTF_GetFontWeight(font) < 500 && self.system != "Linux" {
-                sdl.TTF_SetFontStyle(font, u32(sdl.TTF_STYLE_BOLD));
+                style = u32(sdl.TTF_STYLE_BOLD);
+            }
+            if face == Face.Slanted {
+                style = style | u32(sdl.TTF_STYLE_ITALIC);
+            }
+            if style != 0 {
+                sdl.TTF_SetFontStyle(font, style);
             }
             if side > 0 {
                 sdl.TTF_SetFontWrapAlignment(font, if side == 1 { sdl.TTF_HORIZONTAL_ALIGN_CENTER } else { sdl.TTF_HORIZONTAL_ALIGN_RIGHT });

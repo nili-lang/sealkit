@@ -33,6 +33,9 @@ impl Paint for base.Ui {
                 self.paint_node(i, whole, -1, 1.0);
             }
         }
+        if self.inspecting {
+            self.show_inspector(surface);
+        }
         // nobody looks at a window for tests, unless testing.nili makes a picture of it
         self.painted = surface;
         if !self.headless || self.surfaces.count(func(s: &base.Surface) -> bool { return s.used; }) > 1 {
@@ -131,6 +134,10 @@ impl Paint for base.Ui {
                 shape = self.drawn[d].shape.clone();
                 if let base.Shape.Text(t, x, y, c) = &shape {
                     self.paint_text(&t, r.x + x.part * r.w + x.more, r.y + y.part * r.h + y.more, c.fade(alpha));
+                } else if let base.Shape.Part(t, x, y, box, c) = &shape {
+                    self.painter.clip(inner.cut(draw.Rect { x: r.x + box.x, y: r.y + box.y, w: box.w, h: box.h }));
+                    self.painter.text(t.text, r.x + x, r.y + y, c.fade(alpha));
+                    self.painter.clip(inner);
                 } else {
                     paint_shape(&mut self.painter, &shape, r, alpha);
                 }
@@ -140,10 +147,15 @@ impl Paint for base.Ui {
                 self.paint_words(n.words, &n, alpha);
             }
         }
-        mut k = n.first;
-        while k >= 0 {
-            self.paint_node(k, inner, mine, alpha);
-            k = self.nodes[k].next;
+        // what stays in its place lies on what moves under it
+        for stick in [false, true] {
+            mut k = n.first;
+            while k >= 0 {
+                if self.nodes[k].stick == stick {
+                    self.paint_node(k, inner, mine, alpha);
+                }
+                k = self.nodes[k].next;
+            }
         }
         if n.edge.a > 0.0 && n.clip && !out {
             // what is in it lies under the line
@@ -383,6 +395,10 @@ func paint_shape(p: &mut draw.Painter, shape: &base.Shape, r: draw.Rect, see: fl
         }
         // has pictures in it sometimes, so it goes its own way
         base.Shape.Text(_, _, _, _) => {}
+        base.Shape.Part(_, _, _, _, _) => {}
+        base.Shape.Photo(texture, x, y, w, h, radius, c) => {
+            p.image(texture, on(r, x, y, w, h), radius, c.fade(see));
+        }
         base.Shape.Icon(icon, x, y, size, c) => {
             icons.paint(p, icon, r.x + x.part * r.w + x.more, r.y + y.part * r.h + y.more, size, c.fade(see));
         }

@@ -1,4 +1,6 @@
+// the colors and sizes of everything
 import src.graphics.draw;
+import std.math;
 
 pub struct Theme {
     dark: bool,
@@ -61,4 +63,60 @@ pub func dark() -> Theme {
         warning: draw.rgb(0xe9b95c),
         selection: draw.rgb(0x5bb8ee, 0.32),
     };
+}
+
+// a theme around another color: buttons, what is picked, and a breath of it in the grounds
+pub func with_accent(theme: Theme, color: draw.Color) -> Theme {
+    mut t = theme;
+    t.accent = color;
+    // a pale color on white can't be read, and a deep one on black neither
+    for _ in 0..20 {
+        if contrast(t.accent, t.panel) >= 4.5 {
+            break;
+        }
+        t.accent = draw.mix(t.accent, if t.dark { draw.rgb(0xffffff) } else { draw.rgb(0x000000) }, 0.08);
+    }
+    white = draw.rgb(0xffffff);
+    black = draw.rgb(0x10141a);
+    t.on_accent = if contrast(t.accent, white) >= contrast(t.accent, black) { white } else { black };
+    gray = 0.6;
+    for part in [0, 1, 2, 3, 4] {
+        // the grounds lose the blue of sealkit and take a little of the new color
+        c = match part { 0 => t.ground, 1 => t.sunken, 2 => t.raised, 3 => t.line, _ => t.panel };
+        flat = c.light();
+        next = draw.mix(draw.mix(c, draw.Color { r: flat, g: flat, b: flat, a: 1.0 }, gray), t.accent, if part == 4 && !t.dark { 0.0 } else { 0.03 });
+        match part { 0 => { t.ground = next; } 1 => { t.sunken = next; } 2 => { t.raised = if t.dark { next } else { t.raised }; } 3 => { t.line = next; } _ => { t.panel = if t.dark { next } else { t.panel }; } }
+    }
+    t.selection = t.accent.fade(if t.dark { 0.32 } else { 0.24 });
+    return t;
+}
+
+// black and white with clear lines, for people who see little
+pub func strong(dark: bool) -> Theme {
+    mut t = if dark { dark_theme() } else { light() };
+    t.ground = if dark { draw.rgb(0x000000) } else { draw.rgb(0xffffff) };
+    t.panel = t.ground;
+    t.sunken = if dark { draw.rgb(0x141414) } else { draw.rgb(0xf0f0f0) };
+    t.raised = t.ground;
+    t.line = if dark { draw.rgb(0xc8c8c8) } else { draw.rgb(0x404040) };
+    t.text = if dark { draw.rgb(0xffffff) } else { draw.rgb(0x000000) };
+    t.quiet = if dark { draw.rgb(0xdcdcdc) } else { draw.rgb(0x303030) };
+    t.accent = if dark { draw.rgb(0x7cd0ff) } else { draw.rgb(0x00437a) };
+    t.on_accent = if dark { draw.rgb(0x000000) } else { draw.rgb(0xffffff) };
+    return t;
+}
+
+func dark_theme() -> Theme {
+    return dark();
+}
+
+func linear(x: float) -> float {
+    return if x <= 0.03928 { x / 12.92 } else { math.pow((x + 0.055) / 1.055, 2.4) };
+}
+
+// from 1 to 21, as wcag counts it. text needs 4.5
+pub func contrast(a: draw.Color, b: draw.Color) -> float {
+    la = 0.2126 * linear(a.r) + 0.7152 * linear(a.g) + 0.0722 * linear(a.b);
+    lb = 0.2126 * linear(b.r) + 0.7152 * linear(b.g) + 0.0722 * linear(b.b);
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05);
 }

@@ -69,9 +69,7 @@ impl Texts for base.Ui {
         }
         self.say(i, access.info(access.Role.Link, text));
         if d.clicked && len(address) > 0 {
-            ikwid {
-                sdl.SDL_OpenURL(address);
-            }
+            self.open_url(address);
         }
         return d.clicked;
     }
@@ -94,6 +92,17 @@ impl Texts for base.Ui {
         self.icon(match tone { base.Tone.Good => icons.Icon.Check, base.Tone.Warning => icons.Icon.Warning, base.Tone.Danger => icons.Icon.Error, _ => icons.Icon.Info }, tone: tone);
         self.words_node(self.words_of(text, 400, self.theme.text, 0.0, true), base.Node { grow: 1.0 });
         self.end();
+    }
+
+    // for a place with nothing in it yet: what it is for, and what to do. widgets after it go below, it needs a ui.end()
+    func empty(mut self, icon: icons.Icon, title: str, text: str = "") {
+        self.open(base.Node { grow: 1.0, fill: true, gap: 8.0, pad_x: 24.0, pad_y: 24.0, align_: base.Align.Center, justify: base.Align.Center });
+        self.icon(icon, 44, base.Tone.Quiet);
+        self.heading(title, 3);
+        if len(text) > 0 {
+            self.next_is(width: 340);
+            self.label(text, tone: base.Tone.Quiet, align: base.Align.Center);
+        }
     }
 
     func icon(mut self, icon: icons.Icon, size: int = 18, tone: base.Tone = base.Tone.Normal) {

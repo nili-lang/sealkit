@@ -1,6 +1,7 @@
-// a user interface that is written down again for every frame. see README.md and gallery.nili
+// a user interface that is written down again for every frame. see README.md and examples/
 import src.core.base;
 import src.core.input;
+import src.core.inspect;
 import src.core.language;
 import src.core.layout;
 import src.core.paint;
@@ -8,17 +9,21 @@ import src.graphics.draw;
 import src.graphics.fonts;
 import src.graphics.icons;
 import src.graphics.theme;
-import src.system;
+import src.system.system;
 import src.testing;
 import src.widgets.boxes;
 import src.widgets.buttons;
 import src.widgets.canvas;
 import src.widgets.charts;
+import src.widgets.choosers;
 import src.widgets.fields;
 import src.widgets.menus;
+import src.widgets.navigation;
+import src.widgets.overlays;
 import src.widgets.pickers;
 import src.widgets.pictures;
 import src.widgets.react;
+import src.widgets.rich;
 import src.widgets.rows;
 import src.widgets.sliders;
 import src.widgets.texts;
@@ -38,10 +43,23 @@ pub type Column = rows.Column;
 pub type Table = rows.Table;
 pub type Series = charts.Series;
 
-// a window. then: while ui.frame() { ... }
-pub func open(title: str, width: int = 900, height: int = 640) -> Ui {
+pub type Command = overlays.Command;
+pub type Clock = choosers.Clock;
+pub type Dots = charts.Dots;
+pub type Mark = fields.Mark;
+pub type Span = rich.Span;
+pub type Pointer = system.Pointer;
+pub type Waker = system.Waker;
+pub type Language = language.Language;
+
+// a window. then: while ui.frame() { ... }. with remember it opens where it was closed the last time, the name is that of
+// the folder it is written down in
+pub func open(title: str, width: int = 900, height: int = 640, remember: str = "") -> Ui {
     mut ui = base.make(false);
     ui.add_window(0, title, width, height);
+    if len(remember) > 0 {
+        ui.place_back(remember);
+    }
     return ui;
 }
 
@@ -54,6 +72,10 @@ pub func headless(width: int = 900, height: int = 640) -> Ui {
 
 pub func rgb(hex: int, solid: float = 1.0) -> Color {
     return draw.rgb(hex, solid);
+}
+
+pub func mix(a: Color, b: Color, part: float) -> Color {
+    return draw.mix(a, b, part);
 }
 
 pub func at(x: float, y: float) -> Point {
@@ -72,6 +94,36 @@ pub func series(name: str, values: &Vec[float]) -> Series {
     return charts.series(name, values);
 }
 
+pub func dots(name: str, points: &Vec[Point]) -> Dots {
+    return charts.dots(name, points);
+}
+
 pub func table() -> Table {
     return rows.new_table();
+}
+
+pub func command(name: str, keys: str = "", icon: Icon = icons.Icon.None) -> Command {
+    return overlays.command(name, keys, icon);
+}
+
+pub func span(text: str, bold: bool = false, slanted: bool = false, code: bool = false, link: str = "", tone: Tone = base.Tone.Normal) -> Span {
+    return rich.span(text, bold, slanted, code, link, tone);
+}
+
+pub func light() -> Theme {
+    return theme.light();
+}
+
+pub func dark() -> Theme {
+    return theme.dark();
+}
+
+// black and white with clear lines
+pub func strong(dark: bool = false) -> Theme {
+    return theme.strong(dark);
+}
+
+// one of the themes around another color. it is changed as far as it has to be for a text to stay readable
+pub func with_accent(base_theme: Theme, color: Color) -> Theme {
+    return theme.with_accent(base_theme, color);
 }

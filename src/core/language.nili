@@ -1,5 +1,4 @@
 // the few words sealkit has itself
-
 pub struct Language {
     ok: String,
     cancel: String,
@@ -18,31 +17,54 @@ pub struct Language {
     show: String,
     hide: String,
     months: Vec[String],
+    // from monday on
     days: Vec[String],
 }
 
-func all(items: &Vec[str]) -> Vec[String] {
-    return items.map(func(s: &str) -> String { return String.from(*s); });
-}
-
-pub func english() -> Language {
+// the words in the order of the struct with | between them, then the months, then the days
+func filled(words: str, months: str, days: str) -> Language {
+    w = words.split("|");
     return Language {
-        ok: String.from("OK"), cancel: String.from("Cancel"), yes: String.from("Yes"), no: String.from("No"),
-        cut: String.from("Cut"), copy: String.from("Copy"), paste: String.from("Paste"), select_all: String.from("Select all"),
-        undo_: String.from("Undo"), redo: String.from("Redo"), search: String.from("Search"), nothing: String.from("Nothing found"),
-        today: String.from("Today"), close: String.from("Close"), show: String.from("Show"), hide: String.from("Hide"),
-        months: all(&Vec.from(["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"])),
-        days: all(&Vec.from(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"])),
+        ok: w[0].clone(),
+        cancel: w[1].clone(),
+        yes: w[2].clone(),
+        no: w[3].clone(),
+        cut: w[4].clone(),
+        copy: w[5].clone(),
+        paste: w[6].clone(),
+        select_all: w[7].clone(),
+        undo_: w[8].clone(),
+        redo: w[9].clone(),
+        search: w[10].clone(),
+        nothing: w[11].clone(),
+        today: w[12].clone(),
+        close: w[13].clone(),
+        show: w[14].clone(),
+        hide: w[15].clone(),
+        months: months.words(),
+        days: days.words(),
     };
 }
 
-pub func turkish() -> Language {
-    return Language {
-        ok: String.from("Tamam"), cancel: String.from("Vazgeç"), yes: String.from("Evet"), no: String.from("Hayır"),
-        cut: String.from("Kes"), copy: String.from("Kopyala"), paste: String.from("Yapıştır"), select_all: String.from("Tümünü seç"),
-        undo_: String.from("Geri al"), redo: String.from("Yinele"), search: String.from("Ara"), nothing: String.from("Bir şey bulunamadı"),
-        today: String.from("Bugün"), close: String.from("Kapat"), show: String.from("Göster"), hide: String.from("Gizle"),
-        months: all(&Vec.from(["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"])),
-        days: all(&Vec.from(["Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz"])),
+pub func english() -> Language {
+    return words("en").unwrap();
+}
+
+// by the short name of a language, "en" or "pt". what comes after it, like in "pt_BR", doesn't matter
+pub func words(code: str) -> Option[Language] {
+    return match code.slice(0, min(2, len(code))) {
+        "en" => Some(filled("OK|Cancel|Yes|No|Cut|Copy|Paste|Select all|Undo|Redo|Search|Nothing found|Today|Close|Show|Hide", "January February March April May June July August September October November December", "Mo Tu We Th Fr Sa Su")),
+        "tr" => Some(filled("Tamam|Vazgeç|Evet|Hayır|Kes|Kopyala|Yapıştır|Tümünü seç|Geri al|Yinele|Ara|Bir şey bulunamadı|Bugün|Kapat|Göster|Gizle", "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık", "Pt Sa Ça Pe Cu Ct Pz")),
+        "de" => Some(filled("OK|Abbrechen|Ja|Nein|Ausschneiden|Kopieren|Einfügen|Alles auswählen|Rückgängig|Wiederholen|Suchen|Nichts gefunden|Heute|Schließen|Anzeigen|Verbergen", "Januar Februar März April Mai Juni Juli August September Oktober November Dezember", "Mo Di Mi Do Fr Sa So")),
+        "fr" => Some(filled("OK|Annuler|Oui|Non|Couper|Copier|Coller|Tout sélectionner|Annuler|Rétablir|Rechercher|Aucun résultat|Aujourd’hui|Fermer|Afficher|Masquer", "janvier février mars avril mai juin juillet août septembre octobre novembre décembre", "lu ma me je ve sa di")),
+        "es" => Some(filled("Aceptar|Cancelar|Sí|No|Cortar|Copiar|Pegar|Seleccionar todo|Deshacer|Rehacer|Buscar|Sin resultados|Hoy|Cerrar|Mostrar|Ocultar", "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre", "lu ma mi ju vi sá do")),
+        "it" => Some(filled("OK|Annulla|Sì|No|Taglia|Copia|Incolla|Seleziona tutto|Annulla|Ripeti|Cerca|Nessun risultato|Oggi|Chiudi|Mostra|Nascondi", "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre", "lu ma me gi ve sa do")),
+        "pt" => Some(filled("OK|Cancelar|Sim|Não|Recortar|Copiar|Colar|Selecionar tudo|Desfazer|Refazer|Pesquisar|Nada encontrado|Hoje|Fechar|Mostrar|Ocultar", "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro", "se te qu qu se sá do")),
+        "nl" => Some(filled("OK|Annuleren|Ja|Nee|Knippen|Kopiëren|Plakken|Alles selecteren|Ongedaan maken|Opnieuw|Zoeken|Niets gevonden|Vandaag|Sluiten|Tonen|Verbergen", "januari februari maart april mei juni juli augustus september oktober november december", "ma di wo do vr za zo")),
+        "pl" => Some(filled("OK|Anuluj|Tak|Nie|Wytnij|Kopiuj|Wklej|Zaznacz wszystko|Cofnij|Ponów|Szukaj|Nic nie znaleziono|Dzisiaj|Zamknij|Pokaż|Ukryj", "styczeń luty marzec kwiecień maj czerwiec lipiec sierpień wrzesień październik listopad grudzień", "pn wt śr cz pt so nd")),
+        "ru" => Some(filled("ОК|Отмена|Да|Нет|Вырезать|Копировать|Вставить|Выделить всё|Отменить|Повторить|Поиск|Ничего не найдено|Сегодня|Закрыть|Показать|Скрыть", "Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь", "Пн Вт Ср Чт Пт Сб Вс")),
+        "ja" => Some(filled("OK|キャンセル|はい|いいえ|切り取り|コピー|貼り付け|すべて選択|元に戻す|やり直す|検索|見つかりません|今日|閉じる|表示|非表示", "1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月", "月 火 水 木 金 土 日")),
+        "zh" => Some(filled("确定|取消|是|否|剪切|复制|粘贴|全选|撤销|重做|搜索|未找到|今天|关闭|显示|隐藏", "1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月", "一 二 三 四 五 六 日")),
+        _ => None,
     };
 }

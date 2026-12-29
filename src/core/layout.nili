@@ -432,7 +432,9 @@ impl Layout for base.Ui {
             self.busy();
         }
         for c in kids {
-            self.nodes[c].x -= x;
+            if !self.nodes[c].stick {
+                self.nodes[c].x -= x;
+            }
             self.nodes[c].y -= y;
         }
     }

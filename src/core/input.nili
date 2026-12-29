@@ -36,10 +36,12 @@ impl Inputs for base.Ui {
                     self.surfaces[i].close = true;
                 }
             } else if t == u32(sdl.SDL_EVENT_MOUSE_MOTION) {
+                self.touch = e.motion.which == sdl.SDL_TOUCH_MOUSEID;
                 self.mouse_surface = self.surface_of(e.motion.windowID);
                 s = self.surfaces[self.mouse_surface].density / self.surfaces[self.mouse_surface].scale;
                 return self.take(base.Input.Move(float(e.motion.x) * s, float(e.motion.y) * s));
             } else if t == u32(sdl.SDL_EVENT_MOUSE_BUTTON_DOWN) || t == u32(sdl.SDL_EVENT_MOUSE_BUTTON_UP) {
+                self.touch = e.button.which == sdl.SDL_TOUCH_MOUSEID;
                 self.mouse_surface = self.surface_of(e.button.windowID);
                 s = self.surfaces[self.mouse_surface].density / self.surfaces[self.mouse_surface].scale;
                 self.take(base.Input.Move(float(e.button.x) * s, float(e.button.y) * s));
@@ -100,7 +102,8 @@ impl Inputs for base.Ui {
                 sdl.SDL_free(p);
                 return;
             }
-            if code < 0 {
+            // 1001 only wakes the window up, see ui.waker()
+            if code < 0 || code == 1001 {
                 return;
             }
             request: *access.Request = ptr_from(uint(e.user.data2));
@@ -140,6 +143,9 @@ impl Inputs for base.Ui {
     func take(mut self, e: base.Input) -> bool {
         match e {
             base.Input.Move(x, y) => {
+                if self.touch && self.held && self.pan(x, y) {
+                    return false;
+                }
                 self.moved_x += x - self.mouse_x;
                 self.moved_y += y - self.mouse_y;
                 self.mouse_x = x;
@@ -153,6 +159,7 @@ impl Inputs for base.Ui {
             }
             base.Input.Down(button, clicks) => {
                 self.find_hover();
+                self.just_closed = 0;
                 self.close_popups_above(self.hover_depth);
                 if button == 1 {
                     self.held = true;
@@ -160,6 +167,7 @@ impl Inputs for base.Ui {
                     self.clicks = clicks;
                     self.press_x = self.mouse_x;
                     self.press_y = self.mouse_y;
+                    self.panning = false;
                     // how the mouse came here is not a part of what it drags
                     self.moved_x = 0.0;
                     self.moved_y = 0.0;
@@ -199,6 +207,19 @@ impl Inputs for base.Ui {
                     self.queue.insert(0, base.Input.Up(button));
                     self.again = 2;
                     return true;
+                }
+                if self.panning {
+                    // it goes on a little after the finger is gone, unless it rested
+                    self.panning = false;
+                    far = if self.now - self.pan_at < 60 { 6.0 } else { 0.0 };
+                    x = self.pan_x * far;
+                    y = self.pan_y * far;
+                    if abs(x) > 0.5 {
+                        self.scroll_under(x, false);
+                    }
+                    if abs(y) > 0.5 {
+                        self.scroll_under(y, true);
+                    }
                 }
                 self.find_hover();
                 self.held = false;
@@ -366,6 +387,44 @@ impl Inputs for base.Ui {
     func room(&self, i: int, down: bool) -> float {
         s = &self.spots[i];
         return if down { max(0.0, s.inner_h - s.rect.h) } else { max(0.0, s.inner_w - s.rect.w) };
+    }
+
+    // a finger that moves far enough takes what is under it along. true while it does
+    func pan(mut self, x: float, y: float) -> bool {
+        dx = self.mouse_x - x;
+        dy = self.mouse_y - y;
+        if !self.panning {
+            far_x = abs(x - self.press_x);
+            far_y = abs(y - self.press_y);
+            if max(far_x, far_y) < 8.0 || self.dragging || len(self.drag) > 0 || self.bar != 0 {
+                return false;
+            }
+            down = far_y > far_x;
+            mut can = false;
+            for i in 0..len(self.spots) {
+                s = self.spots[i];
+                if s.surface == self.mouse_surface && s.seen.has(self.press_x, self.press_y) && (if down { s.scroll_y } else { s.scroll_x }) && self.room(i, down) > 0.5 {
+                    can = true;
+                }
+            }
+            if !can {
+                return false;
+            }
+            self.panning = true;
+            self.active = 0;
+        }
+        self.mouse_x = x;
+        self.mouse_y = y;
+        self.pan_x = dx;
+        self.pan_y = dy;
+        self.pan_at = self.now;
+        if dx != 0.0 {
+            self.scroll_under(dx, false);
+        }
+        if dy != 0.0 {
+            self.scroll_under(dy, true);
+        }
+        return true;
     }
 
     func scroll_under(mut self, by: float, down: bool) {

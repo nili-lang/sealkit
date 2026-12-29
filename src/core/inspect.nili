@@ -1,0 +1,47 @@
+// shows the boxes under the mouse, for finding out why something is where it is
+import src.core.base;
+import src.graphics.draw;
+import src.native.sdl;
+
+pub trait Inspect {}
+
+impl Inspect for base.Ui {
+    // say it in every frame, then ctrl+shift+i turns it on and off
+    func inspector(mut self) {
+        if self.take_key(sdl.SDLK_I, true, true) {
+            self.inspecting = !self.inspecting;
+            self.again = 2;
+        }
+    }
+
+    func show_inspector(mut self, surface: int) {
+        mut at = -1;
+        for i in 0..len(self.nodes) {
+            n = &self.nodes[i];
+            r = draw.Rect { x: n.x, y: n.y, w: n.w, h: n.h };
+            if n.surface == surface && r.has(self.mouse_x, self.mouse_y) && (at < 0 || n.depth >= self.nodes[at].depth) {
+                at = i;
+            }
+        }
+        if at < 0 {
+            return;
+        }
+        n = self.nodes[at];
+        up = if n.parent >= 0 { self.nodes[n.parent] } else { n };
+        warm = draw.rgb(0xe0592a);
+        self.painter.border(draw.Rect { x: up.x, y: up.y, w: up.w, h: up.h }, 0.0, 1.0, warm.fade(0.45));
+        r = draw.Rect { x: n.x, y: n.y, w: n.w, h: n.h };
+        self.painter.rect(r, 0.0, warm.fade(0.12));
+        self.painter.border(r, 0.0, 1.0, warm);
+        kind = if n.words >= 0 { "text" } else { match n.dir { base.Dir.Row => "row", base.Dir.Column => "column", base.Dir.Stack => "layers", base.Dir.Grid => "grid" } };
+        name = if n.said >= 0 && n.said < len(self.said) { f" {self.said[n.said].label.clone()}" } else { String.new() };
+        text = f"{kind}{name}  {int(n.w)} x {int(n.h)}  at {int(n.x)}, {int(n.y)}  gap {int(n.gap)}  pad {int(n.pad_x)}, {int(n.pad_y)}  grow {int(n.grow)}";
+        t = self.lay(text, 12.0);
+        w = self.surfaces[surface].w;
+        x = n.x.clamp(4.0, max(4.0, w - t.w - 16.0));
+        y = if n.y > 26.0 { n.y - 24.0 } else { n.y + n.h + 4.0 };
+        self.painter.rect(draw.Rect { x, y, w: t.w + 12.0, h: t.h + 5.0 }, 4.0, warm);
+        self.paint_text(&t, x + 6.0, y + 2.5, draw.rgb(0xffffff));
+        self.busy();
+    }
+}

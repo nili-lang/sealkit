@@ -264,6 +264,117 @@ impl Data for base.Ui {
         self.again = 2;
     }
 
+    // many things side by side, as many in a line as fit, for pictures and files. picked works like in ui.list:
+    //     for i in ui.tiles("photos", len(photos), &mut picked, 140, 120) { ui.tile(i); ui.image(photos[i], 120); ui.end(); }
+    //     ui.tiles_end();
+    func tiles(mut self, name: str, count: int, picked: &mut int, width: int = 140, height: int = 120, gap: int = 8, grow: int = 1) -> Vec[int] {
+        mut n = self.box_node(name, base.Dir.Column, gap, 0, base.Look.Plain);
+        id = n.id;
+        n.grow = float(grow);
+        n.fill = true;
+        n.scroll_y = true;
+        n.hit = true;
+        n.focusable = true;
+        n.min_h = 80.0;
+        r = self.rect_of(id);
+        room = if r.w > 0.0 { r.w } else { 600.0 };
+        view = if r.h > 0.0 { r.h } else { self.surfaces[self.here].h };
+        high = float(height + gap);
+        across = max(1, int((room - 12.0 + float(gap)) / float(width + gap)));
+        lines = (count + across - 1) / across;
+        d = self.did(id);
+        self.opened_row = -1;
+        from = max(0, int(self.state(id).number));
+        for k in from..min(count, from + (int(view / high) + 6) * across) {
+            one = fonts.hash_int(id, k + 1);
+            if self.clicked == one && self.clicks == 2 {
+                self.opened_row = k;
+            }
+            if self.active == one || self.clicked == one || self.right == one {
+                self.focus = id;
+                *picked = k;
+            }
+        }
+        *picked = min(*picked, count - 1);
+        if d.focus && count > 0 {
+            old = *picked;
+            at = max(0, old);
+            page = max(1, int(view / high)) * across;
+            to = if self.take_key(sdl.SDLK_RIGHT) { at + 1 } else if self.take_key(sdl.SDLK_LEFT) { at - 1 } else if self.take_key(sdl.SDLK_DOWN) { at + across } else if self.take_key(sdl.SDLK_UP) { at - across }
+            else if self.take_key(sdl.SDLK_PAGEDOWN) { at + page } else if self.take_key(sdl.SDLK_PAGEUP) { at - page } else if self.take_key(sdl.SDLK_HOME) { 0 } else if self.take_key(sdl.SDLK_END) { count - 1 } else { -100000 };
+            if to > -100000 {
+                *picked = if old < 0 { 0 } else { to.clamp(0, count - 1) };
+                y = float(*picked / across) * high;
+                s = self.state(id);
+                if y < s.want_y {
+                    s.want_y = y;
+                } else if y + high > s.want_y + view {
+                    s.want_y = y + high - view;
+                }
+                self.again = 2;
+            } else if old >= 0 && (self.take_key(sdl.SDLK_RETURN) || self.take_key(sdl.SDLK_KP_ENTER)) {
+                self.opened_row = old;
+            }
+        }
+        s = self.state(id);
+        s.want_y = s.want_y.clamp(0.0, max(0.0, float(lines) * high - view));
+        s.scroll_y = s.scroll_y.clamp(s.want_y - view, s.want_y + view);
+        low = min(s.scroll_y, s.want_y);
+        end = max(s.scroll_y, s.want_y) + view;
+        first = (int(low / high) - 1).clamp(0, max(0, lines));
+        last = (int(end / high) + 2).clamp(first, max(first, lines));
+        s.number = float(first * across);
+        i = self.open(n);
+        mut said = access.info(access.Role.List, name);
+        said.count = count;
+        if d.focus && *picked >= first * across && *picked < last * across {
+            said.active = fonts.hash_int(id, *picked + 1);
+        }
+        self.say(i, said);
+        if first > 0 {
+            self.add(base.Node { fix_h: float(first) * high - float(gap), fill: true });
+        }
+        self.rows.push(base.Rows { id, count, high: float(height), first, last, picked: Vec.from([*picked]), widths: Vec.from([float(width), float(gap), float(lines - last) * high]), sides: Vec.new() });
+        self.open(base.Node { id: fonts.hash_int(id, 0), dir: base.Dir.Row, gap: float(gap), wrap: true, fill: true, max_w: float(across * (width + gap) - gap) + 1.0 });
+        mut out: Vec[int] = Vec.new();
+        for k in first * across..min(count, last * across) {
+            out.push(k);
+        }
+        return out;
+    }
+
+    // one of them, it needs a ui.end()
+    func tile(mut self, k: int, pad: int = 8) {
+        n = len(self.rows) - 1;
+        if n < 0 {
+            panic("ui.tile() needs a ui.tiles() around it");
+        }
+        list = self.rows[n].id;
+        count = self.rows[n].count;
+        w = self.rows[n].widths[0];
+        h = self.rows[n].high;
+        on = self.rows[n].picked[0] == k;
+        one = fonts.hash_int(list, k + 1);
+        d = self.did(one);
+        t = self.theme;
+        back = if on { draw.mix(t.panel, t.accent, if self.focus == list { 0.26 } else { 0.16 }) } else if d.hover { t.text.fade(0.06) } else { draw.Color {} };
+        i = self.open(base.Node { id: one, fix_w: w, fix_h: h, gap: 6.0, pad_x: float(pad), pad_y: float(pad), align_: base.Align.Center, justify: base.Align.Center, radius: t.radius, clip: true, hit: true, back });
+        mut said = access.info(access.Role.Item);
+        said.selected = if on { 1 } else { 0 };
+        said.place = k;
+        said.count = count;
+        self.say(i, said);
+    }
+
+    func tiles_end(mut self) {
+        rest = self.rows.pop().unwrap().widths[2];
+        self.end();
+        if rest > 0.0 {
+            self.add(base.Node { fix_h: rest, fill: true });
+        }
+        self.end();
+    }
+
     // ---- tables
 
     //     for r in ui.table("files", &columns, len(files), &mut table) {

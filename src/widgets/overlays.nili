@@ -1,0 +1,179 @@
+// things that open over the others: popovers and the list of everything a program can do
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.native.access;
+import src.native.sdl;
+
+pub trait Overlays {}
+
+// one thing a program can do, for ui.palette
+pub struct Command {
+    name: String,
+    keys: String,
+    icon: icons.Icon,
+}
+
+pub func command(name: str, keys: str = "", icon: icons.Icon = icons.Icon.None) -> Command {
+    return Command { name: String.from(name), keys: String.from(keys), icon };
+}
+
+// how well a name fits what was typed: its letters in their order, better together and at the start of a word. below 0
+// when they aren't in it
+pub func fits(name: str, typed: str) -> int {
+    letters = name.to_lower().chars();
+    want = typed.to_lower().chars();
+    mut at = 0;
+    mut points = 0;
+    mut run = 0;
+    for i in 0..len(letters) {
+        if at >= len(want) {
+            break;
+        }
+        if letters[i] != want[at] {
+            run = 0;
+            continue;
+        }
+        run += 1;
+        points += run * 2 + if i == 0 || letters[i - 1] == ' ' { 6 } else { 0 };
+        at += 1;
+    }
+    return if at < len(want) { -1 } else { points * 100 / (len(letters) + 10) };
+}
+
+impl Overlays for base.Ui {
+    // widgets in a small box next to the one that came last:
+    //     if ui.button("Filter") { open = !open; }
+    //     if ui.popover("Filter", &mut open) { ...; ui.end(); }
+    // a click elsewhere and escape close it
+    func popover(mut self, name: str, open: &mut bool, width: int = 0) -> bool {
+        i = self.last;
+        owner = self.last_id();
+        panel = fonts.hash_int(owner, 21);
+        if !*open {
+            if self.popup_open(panel) {
+                self.hide_popup(panel);
+            }
+            self.state(panel).open = false;
+            return false;
+        }
+        if !self.popup_open(panel) {
+            if self.state(panel).open {
+                // the person closed it
+                self.state(panel).open = false;
+                *open = false;
+                self.again = 2;
+                return false;
+            }
+            if self.just_closed == owner && self.clicked == owner && owner != 0 {
+                *open = false;
+                return false;
+            }
+            self.show_popup(panel, owner);
+            self.state(panel).open = true;
+        }
+        self.panel(panel, base.Node { anchor: i, pad_x: 14.0, pad_y: 12.0, gap: 10.0, min_w: 120.0, fix_w: base.or_none(width) }, access.Role.Dialog, name);
+        if !self.popup_open(panel) {
+            self.state(panel).open = false;
+            *open = false;
+        }
+        return true;
+    }
+
+    // everything the program can do in a list to search in, usually on ctrl+k. the number of what was picked, once
+    func palette(mut self, open: &mut bool, commands: &Vec[Command]) -> Option[int] {
+        id = fonts.hash(711, "palette");
+        t = self.theme;
+        if !*open {
+            if self.popup_open(id) {
+                self.hide_popup(id);
+            }
+            self.state(id).open = false;
+            return None;
+        }
+        if !self.popup_open(id) {
+            if self.state(id).open {
+                self.state(id).open = false;
+                *open = false;
+                self.again = 2;
+                return None;
+            }
+            self.show_popup(id, self.focus);
+            self.state(id).open = true;
+            self.state(id).text = String.new();
+            self.state(id).whole = 0;
+        }
+        name = self.words.search.clone();
+        self.panel(id, base.Node { modal: true, pad_x: 8.0, pad_y: 8.0, gap: 6.0, fix_w: 520.0, max_h: 420.0 }, access.Role.Dialog, name);
+        self.said[self.nodes[self.top()].said].modal = true;
+        mut look = self.state(id).text.clone();
+        self.next_is(focus: !self.focus_inside(self.nodes[self.top()].depth));
+        // the arrows are for the list, one line has no use for them
+        step = if self.take_key(sdl.SDLK_DOWN) { 1 } else if self.take_key(sdl.SDLK_UP) { -1 } else { 0 };
+        self.search(name, &mut look);
+        enter = self.entered();
+        if look != self.state(id).text {
+            self.state(id).text = look.clone();
+            self.state(id).whole = 0;
+        }
+        mut found: Vec[(int, int)] = Vec.new();
+        for k, c in commands {
+            points = fits(c.name, look.trim());
+            if points >= 0 {
+                found.push((points, k));
+            }
+        }
+        if len(look.trim()) > 0 {
+            found.sort_by(func(a: &(int, int), b: &(int, int)) -> bool { return a.0 > b.0 || (a.0 == b.0 && a.1 < b.1); });
+        }
+        n = len(found);
+        at = if n > 0 { (self.state(id).whole + step + n) % n } else { 0 };
+        self.state(id).whole = at;
+        mut done = -1;
+        self.scroll("commands", 1, 0, 1);
+        list = self.top();
+        self.said[self.nodes[list].said].role = access.Role.List;
+        for j in 0..n {
+            k = found[j].1;
+            one = fonts.hash_int(id, k + 10);
+            e = self.did(one);
+            m = self.open(base.Node { id: one, dir: base.Dir.Row, gap: 10.0, pad_x: 10.0, fix_h: t.control + 2.0, fill: true, align_: base.Align.Center, radius: 6.0, hit: true, press: true, back: if j == at { t.accent.fade(0.18) } else { self.over_color(&e) } });
+            mut said = access.info(access.Role.Option_, commands[k].name);
+            said.selected = if j == at { 1 } else { 0 };
+            said.place = j;
+            said.count = n;
+            self.say(m, said);
+            self.icon(commands[k].icon, 17, base.Tone.Quiet);
+            self.words_node(self.words_of(commands[k].name, 400, t.text), base.Node { grow: 1.0 });
+            if len(commands[k].keys) > 0 {
+                shown = self.shortcut_text(commands[k].keys);
+                self.words_node(self.words_of(shown, 400, t.quiet, t.size - 2.0), base.Node {});
+            }
+            self.end();
+            if j == at && step != 0 {
+                self.reveal = one;
+            }
+            if e.clicked || (enter && j == at) {
+                done = k;
+            }
+        }
+        if n == 0 {
+            nothing = self.words.nothing.clone();
+            self.label(nothing, tone: base.Tone.Quiet);
+        }
+        self.end();
+        self.end();
+        if !self.popup_open(id) {
+            self.state(id).open = false;
+            *open = false;
+        }
+        if done >= 0 {
+            self.hide_popup(id);
+            self.state(id).open = false;
+            *open = false;
+            return Some(done);
+        }
+        return None;
+    }
+}

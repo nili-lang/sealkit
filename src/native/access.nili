@@ -88,6 +88,8 @@ pub struct Info {
     live: bool = false,
     modal: bool = false,
     popup: bool = false,
+    // a field with something wrong in it, hint says what
+    wrong: bool = false,
     // the selected bytes of a field, as letters
     from: int = -1,
     to: int = -1,
@@ -449,6 +451,9 @@ impl Access {
         }
         if i.popup {
             self.small("set_has_popup", ak.ACCESSKIT_HAS_POPUP_MENU);
+        }
+        if i.wrong {
+            self.small("set_invalid", ak.ACCESSKIT_INVALID_TRUE);
         }
         if i.live {
             self.small("set_live", ak.ACCESSKIT_LIVE_POLITE);

@@ -255,12 +255,14 @@ impl Picks for base.Ui {
             y = shown_month / 12;
             m = shown_month % 12 + 1;
             self.row();
-            if self.icon_button(icons.Icon.Left, "<", small: true) {
+            before = self.words.months[(m + 10) % 12].clone();
+            after = self.words.months[m % 12].clone();
+            if self.icon_button(icons.Icon.Left, before, small: true) {
                 self.state(panel).whole -= 1;
             }
             title = f"{self.words.months[m - 1]} {y}";
             self.label(title, weight: 600, grow: 1, align: base.Align.Center);
-            if self.icon_button(icons.Icon.Right, ">", small: true) {
+            if self.icon_button(icons.Icon.Right, after, small: true) {
                 self.state(panel).whole += 1;
             }
             self.end();

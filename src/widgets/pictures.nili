@@ -12,7 +12,12 @@ impl Pictures for base.Ui {
     func picture(mut self, file: str) -> Option[base.Picture] {
         key = f"{self.surfaces[self.here].id} {file}";
         if let Some(p) = self.pictures.get(key) {
+            self.pictures[key].seen = self.frame_count;
             return Some(p);
+        }
+        // a file that isn't there is looked for again after two seconds, not in every frame
+        if self.missing.get_or(key, 0) > self.now {
+            return None;
         }
         ikwid {
             mut s = sdl.SDL_LoadSurface(file);
@@ -21,6 +26,7 @@ impl Pictures for base.Ui {
                 s = load_more(file);
             }
             if uint(s) == 0 {
+                self.missing.insert(key, self.now + 2000);
                 return None;
             }
             return Some(self.keep_picture(key, s));
@@ -59,6 +65,7 @@ impl Pictures for base.Ui {
         }
         self.state(slot).seen = self.frame_count;
         if let Some(p) = self.pictures.get(key) {
+            self.pictures[key].seen = self.frame_count;
             self.show_picture(&p, name, width, height, about, 0);
         }
     }
@@ -66,7 +73,7 @@ impl Pictures for base.Ui {
     func keep_picture(mut self, key: String, s: *sdl.SDL_Surface) -> base.Picture {
         ikwid {
             t = sdl.SDL_CreateTextureFromSurface(self.surfaces[self.here].renderer, s);
-            p = base.Picture { texture: t, w: float(int(s.w.read())), h: float(int(s.h.read())) };
+            p = base.Picture { texture: t, w: float(int(s.w.read())), h: float(int(s.h.read())), seen: self.frame_count };
             sdl.SDL_DestroySurface(s);
             self.pictures.insert(key, p);
             return p;

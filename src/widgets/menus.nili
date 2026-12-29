@@ -287,8 +287,8 @@ impl Menus for base.Ui {
         return true;
     }
 
-    // names in a row with a line under the open one
-    func tabs[T: Textual](mut self, name: str, picked: &mut int, names: &Vec[T]) -> bool {
+    // names in a row with a line under the open one. with closable each one has a cross, ask ui.closed_tab()
+    func tabs[T: Textual](mut self, name: str, picked: &mut int, names: &Vec[T], closable: bool = false) -> bool {
         id = self.id_of(name);
         t = self.theme;
         n = len(names);
@@ -326,6 +326,15 @@ impl Menus for base.Ui {
             self.say(i, said);
             self.words_node(self.words_of(text, if on { 600 } else { 500 }, if on { t.text } else { t.quiet }), base.Node {});
             self.draw_on(i, base.Shape.Box(base.part(0.5 - lit * 0.5, 8.0 * lit), base.part(1.0, -2.5), base.part(lit, -16.0 * lit), base.px(2.5), 1.2, t.accent));
+            if closable {
+                self.space(6);
+                word = self.words.close.clone();
+                self.next_is(key: "close", tip: word);
+                if self.icon_button(icons.Icon.Close, f"{word} {text}", small: true) {
+                    self.shut_tab = k;
+                    self.again = 2;
+                }
+            }
             self.end();
         }
         self.end();
@@ -333,6 +342,11 @@ impl Menus for base.Ui {
             self.again = 2;
         }
         return change;
+    }
+
+    // the tab whose cross was clicked, or -1. taking it out of the names is up to the program
+    func closed_tab(&self) -> int {
+        return self.shut_tab;
     }
 
     // ---- dialogs

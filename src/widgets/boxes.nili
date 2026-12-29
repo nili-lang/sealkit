@@ -12,8 +12,8 @@ impl Boxes for base.Ui {
     // ---- what the next widget gets
 
     // a tip when the mouse rests on it, a name for screen readers and tests, a key when its text changes or is there
-    // twice, focus to put the keyboard there, and its size. 0 leaves a number as it is
-    func next_is(mut self, tip: str = "", name: str = "", key: str = "", disabled: bool = false, focus: bool = false, width: int = 0, height: int = 0, grow: int = 0) {
+    // twice, a problem for what is wrong in a field, focus to put the keyboard there, and its size. 0 leaves a number as it is
+    func next_is(mut self, tip: str = "", name: str = "", key: str = "", problem: str = "", disabled: bool = false, focus: bool = false, width: int = 0, height: int = 0, grow: int = 0) {
         if len(tip) > 0 {
             self.next.tip = String.from(tip);
         }
@@ -22,6 +22,9 @@ impl Boxes for base.Ui {
         }
         if len(key) > 0 {
             self.next.key = String.from(key);
+        }
+        if len(problem) > 0 {
+            self.next.problem = String.from(problem);
         }
         if disabled {
             self.next.disabled = true;

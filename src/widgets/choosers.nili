@@ -1,0 +1,270 @@
+// more ways to choose: a time, several of many, words with a list of ideas
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.graphics.icons;
+import src.native.access;
+import src.native.sdl;
+import src.widgets.menus;
+
+pub trait Choosers {}
+
+pub struct Clock {
+    hour: int = 0,
+    minute: int = 0,
+}
+
+impl Clock {
+    // "09:05"
+    func text(&self) -> String {
+        return f"{two(self.hour)}:{two(self.minute)}";
+    }
+}
+
+func two(n: int) -> String {
+    return if n < 10 { f"0{n}" } else { to_string(n) };
+}
+
+impl Choosers for base.Ui {
+    // a closed picker: a box with a text, and a panel under it that opens and closes. true when the panel is open
+    func picker(mut self, id: uint, name: str, shown: str, faint: bool, icon: icons.Icon, width: int, role: access.Role) -> (int, bool) {
+        d = self.did(id);
+        t = self.theme;
+        panel = fonts.hash_int(id, 1);
+        if d.clicked {
+            if self.popup_open(panel) {
+                self.hide_popup(panel);
+            } else if self.just_closed != id || self.keyed == id {
+                self.show_popup(panel, id);
+                self.state(panel).whole = 0;
+                self.state(panel).text = String.new();
+            }
+        }
+        if d.hover {
+            self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+        }
+        off = self.is_disabled();
+        said_name = if len(self.next.name) > 0 { self.next.name.clone() } else { String.from(name) };
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 8.0, pad_x: 11.0, fix_h: t.control, fix_w: base.or_none(width), min_w: 90.0, align_: base.Align.Center, radius: t.radius, back: t.panel.fade(if off { 0.5 } else { 1.0 }), edge: if d.hover { t.accent } else { t.line }, hit: true, focusable: true, press: true });
+        mut said = access.info(role, said_name, shown);
+        said.expanded = if self.popup_open(panel) { 1 } else { 0 };
+        self.say(i, said);
+        self.words_node(self.words_of(shown, 400, if faint { t.quiet } else { t.text }), base.Node { grow: 1.0 });
+        self.icon(icon, 15, base.Tone.Quiet);
+        self.end();
+        return (i, self.popup_open(panel));
+    }
+
+    // hours and minutes. every is the step of the minutes
+    func time(mut self, name: str, value: &mut Clock, every: int = 5, width: int = 0) -> bool {
+        id = self.id_of(name);
+        old = value.text();
+        if self.focus == id {
+            by = if self.take_key(sdl.SDLK_UP) { every } else if self.take_key(sdl.SDLK_DOWN) { 0 - every } else { 0 };
+            all = (value.hour * 60 + value.minute + by + 1440) % 1440;
+            *value = Clock { hour: all / 60, minute: all % 60 };
+        }
+        r = self.picker(id, name, value.text(), false, icons.Icon.Clock, width, access.Role.Combo);
+        if r.1 {
+            t = self.theme;
+            panel = fonts.hash_int(id, 1);
+            self.panel(panel, base.Node { anchor: r.0, dir: base.Dir.Row, pad_x: 6.0, pad_y: 6.0, gap: 6.0, fix_h: 236.0 }, access.Role.Dialog, name);
+            for part in [0, 1] {
+                self.scroll(if part == 0 { "hours" } else { "minutes" }, 2, 0, 0);
+                self.nodes[self.top()].fix_w = 64.0;
+                for k in 0..(if part == 0 { 24 } else { (59 / max(1, every)) + 1 }) {
+                    n = if part == 0 { k } else { k * max(1, every) };
+                    one = fonts.hash_int(panel, part * 100 + n);
+                    e = self.did(one);
+                    on = n == if part == 0 { value.hour } else { value.minute };
+                    j = self.open(base.Node { id: one, dir: base.Dir.Row, fix_h: t.control - 6.0, fill: true, justify: base.Align.Center, align_: base.Align.Center, radius: 6.0, hit: true, focusable: true, press: true, back: if on { t.accent } else { self.over_color(&e) } });
+                    told = if part == 0 { f"{two(n)}:" } else { f":{two(n)}" };
+                    mut said = access.info(access.Role.Option_, told);
+                    said.selected = if on { 1 } else { 0 };
+                    self.say(j, said);
+                    self.words_node(self.words_of(two(n), if on { 600 } else { 400 }, if on { t.on_accent } else { t.text }), base.Node {});
+                    self.end();
+                    if on && !self.spot_of.contains(one) {
+                        self.reveal = one;
+                    }
+                    if e.clicked && part == 0 {
+                        value.hour = n;
+                    } else if e.clicked {
+                        value.minute = n;
+                        self.hide_popup(panel);
+                    }
+                }
+                self.end();
+            }
+            self.end();
+            self.last = r.0;
+        }
+        change = value.text() != old;
+        if change {
+            self.again = 2;
+        }
+        return change;
+    }
+
+    // some of many, with a check for each. picked has their numbers in order
+    func combo_many[T: menus.Textual](mut self, name: str, picked: &mut Vec[int], options: &Vec[T], width: int = 0) -> bool {
+        id = self.id_of(name);
+        n = len(options);
+        picked.retain(func(k: &int) -> bool { return *k >= 0 && *k < n; });
+        mut names: Vec[String] = Vec.new();
+        for k in picked.clone() {
+            names.push(options[k].as_text());
+        }
+        shown = if len(names) == 0 { String.from(name) } else { names.join(", ") };
+        r = self.picker(id, name, shown, len(names) == 0, icons.Icon.Down, width, access.Role.Combo);
+        mut change = false;
+        if r.1 {
+            self.panel(fonts.hash_int(id, 1), base.Node { anchor: r.0, match_width: true, pad_x: 8.0, pad_y: 6.0, gap: 4.0, max_h: 320.0 }, access.Role.List, name);
+            self.scroll("options", 0, 2, 1);
+            for k in 0..n {
+                mut on = picked.contains(k);
+                text = options[k].as_text();
+                self.next_is(key: f"{k}", name: text);
+                if self.check(text, &mut on) {
+                    change = true;
+                    if on {
+                        picked.push(k);
+                        picked.sort();
+                    } else {
+                        picked.retain(func(j: &int) -> bool { return *j != k; });
+                    }
+                }
+            }
+            self.end();
+            self.end();
+            self.last = r.0;
+        }
+        return change;
+    }
+
+    // a field with ideas under it for what is being written. any other text is fine too
+    func suggest(mut self, name: str, text: &mut String, ideas: &Vec[String], hint: str = "") -> bool {
+        key = if len(self.next.key) > 0 { self.next.key.clone() } else { String.from(name) };
+        id = self.named(key);
+        panel = fonts.hash_int(id, 31);
+        t = self.theme;
+        low = text.to_lower();
+        // a press on an idea takes the keyboard away, it comes back
+        for j in 1..=8 {
+            if self.active != 0 && self.active == fonts.hash_int(panel, j) || self.clicked == fonts.hash_int(panel, j) {
+                self.focus = id;
+            }
+        }
+        mut found: Vec[int] = Vec.new();
+        if self.focus == id && self.state(panel).whole >= 0 && len(low) > 0 {
+            for k, o in ideas {
+                if len(found) < 8 && o != *text && o.to_lower().contains(low) {
+                    found.push(k);
+                }
+            }
+        }
+        mut done = -1;
+        n = len(found);
+        mut at = min(self.state(panel).whole, n);
+        if n > 0 {
+            // 0 is the field itself
+            at = if self.take_key(sdl.SDLK_DOWN) { (at + 1) % (n + 1) } else if self.take_key(sdl.SDLK_UP) { (at + n) % (n + 1) } else { at };
+            self.state(panel).whole = at;
+            if at > 0 && (self.take_key(sdl.SDLK_RETURN) || self.take_key(sdl.SDLK_KP_ENTER) || self.take_key(sdl.SDLK_TAB)) {
+                done = found[at - 1];
+            } else if self.take_key(sdl.SDLK_ESCAPE) {
+                self.state(panel).whole = -1;
+                self.again = 2;
+            }
+        }
+        mut changed = self.field(name, text, hint);
+        entered = self.enter;
+        box = self.last;
+        if changed {
+            self.state(panel).whole = 0;
+        }
+        if n > 0 && !changed && self.state(panel).whole >= 0 {
+            // it lies on top, but the keyboard stays in the field
+            p = self.open_popup(base.Node { id: panel, anchor: box, match_width: true, pad_x: 5.0, pad_y: 5.0, back: t.raised, edge: t.line, radius: t.radius, shadow: 14.0 });
+            self.nodes[p].depth = self.nodes[box].depth;
+            self.say(p, access.info(access.Role.List, name));
+            for j, k in found {
+                one = fonts.hash_int(panel, j + 1);
+                e = self.did(one);
+                i = self.open(base.Node { id: one, dir: base.Dir.Row, pad_x: 9.0, fix_h: t.control - 5.0, fill: true, align_: base.Align.Center, radius: 5.0, hit: true, press: true, back: if j + 1 == at || e.hover { t.accent.fade(0.16) } else { draw.Color {} } });
+                self.say(i, access.info(access.Role.Option_, ideas[k]));
+                self.words_node(self.words_of(ideas[k], 400, t.text), base.Node { grow: 1.0 });
+                self.end();
+                if e.clicked {
+                    done = k;
+                }
+            }
+            self.end();
+        }
+        if done >= 0 {
+            *text = ideas[done].clone();
+            end = len(*text);
+            self.edits[id].select(end, end);
+            self.state(panel).whole = -1;
+            self.want_focus = id;
+            self.again = 2;
+            changed = true;
+        }
+        self.enter = entered && done < 0;
+        self.last = box;
+        return changed;
+    }
+
+    // words that can be taken away, with a field for more: enter or a comma puts one in
+    func tags(mut self, name: str, all: &mut Vec[String], ideas: &Vec[String] = &Vec.new()) -> bool {
+        id = self.id_of(name);
+        t = self.theme;
+        mut change = false;
+        mut gone = -1;
+        i = self.open(base.Node { id, dir: base.Dir.Row, gap: 6.0, wrap: true, fill: true, align_: base.Align.Center });
+        self.say(i, access.info(access.Role.Group, name));
+        for k in 0..len(*all) {
+            self.open(base.Node { dir: base.Dir.Row, gap: 2.0, pad_x: 9.0, fix_h: t.control - 6.0, align_: base.Align.Center, radius: 14.0, back: t.accent.fade(0.15) });
+            self.words_node(self.words_of((*all)[k], 500, t.text, t.size - 1.0), base.Node {});
+            word = self.words.close.clone();
+            self.next_is(key: f"close {k}");
+            if self.icon_button(icons.Icon.Close, f"{word} {(*all)[k]}", small: true) {
+                gone = k;
+            }
+            self.end();
+        }
+        slot = fonts.hash_int(id, 7);
+        mut text = self.state(slot).text.clone();
+        empty = len(text) == 0;
+        self.open(base.Node { min_w: 130.0, grow: 1.0 });
+        field = self.named("new");
+        if empty && len(*all) > 0 && self.focus == field && self.take_key(sdl.SDLK_BACKSPACE) {
+            gone = len(*all) - 1;
+        }
+        self.next_is(key: "new", name: name);
+        self.suggest(name, &mut text, ideas, name);
+        entered = self.entered();
+        self.end();
+        if entered || text.contains(",") {
+            for part in text.split(",") {
+                one = String.from(part.trim());
+                if len(one) > 0 && !all.contains(one) {
+                    all.push(one);
+                    change = true;
+                }
+            }
+            text = String.new();
+        }
+        self.state(slot).text = text;
+        self.end();
+        self.last = i;
+        if gone >= 0 {
+            all.remove(gone);
+            change = true;
+        }
+        if change {
+            self.again = 2;
+        }
+        return change;
+    }
+}

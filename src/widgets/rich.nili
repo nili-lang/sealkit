@@ -1,0 +1,427 @@
+// texts with bold, code and links in them, and markdown
+import src.core.base;
+import src.graphics.draw;
+import src.graphics.fonts;
+import src.native.access;
+import src.native.sdl;
+
+pub trait Rich {}
+
+// a part of a text that looks different from the rest
+pub struct Span {
+    text: String,
+    bold: bool = false,
+    slanted: bool = false,
+    code: bool = false,
+    link: String = String.new(),
+    tone: base.Tone = base.Tone.Normal,
+}
+
+pub func span(text: str, bold: bool = false, slanted: bool = false, code: bool = false, link: str = "", tone: base.Tone = base.Tone.Normal) -> Span {
+    return Span { text: String.from(text), bold, slanted, code, link: String.from(link), tone };
+}
+
+// ---- reading markdown
+
+enum Block {
+    Heading(int, String),
+    Text(String),
+    Code(String),
+    Quote(String),
+    // how deep it is, what stands in front, and 0 or 1 for one with a box
+    Item(int, String, int, String),
+    Image(String, String),
+    Table(Vec[Vec[String]]),
+    Line,
+}
+
+func spaces_of(line: str) -> int {
+    mut n = 0;
+    for c in line.chars() {
+        if c == '\t' {
+            n += 4;
+        } else if c == ' ' {
+            n += 1;
+        } else {
+            break;
+        }
+    }
+    return n;
+}
+
+func level_of(line: str) -> int {
+    mut n = 0;
+    while n < 7 && line.slice(n, len(line)).starts_with("#") {
+        n += 1;
+    }
+    return if n > 0 && n < 7 && line.slice(n, len(line)).starts_with(" ") { n } else { 0 };
+}
+
+// "- a", "* a", "12. a": what stands in front, and the rest
+func item_of(line: str) -> Option[(String, String)] {
+    for mark in ["- ", "* ", "+ "] {
+        if line.starts_with(mark) {
+            return Some((String.from("•"), String.from(line.slice(2, len(line)))));
+        }
+    }
+    if let Some((number, rest)) = line.split_once(". ") {
+        if len(number) > 0 && len(number) < 6 && parse_int(number).is_some() && !number.starts_with("-") {
+            return Some((f"{number}.", rest));
+        }
+    }
+    return None;
+}
+
+func cells_of(line: str) -> Vec[String] {
+    mut plain = String.from(line.trim());
+    if plain.starts_with("|") {
+        plain = String.from(plain.slice(1, len(plain)));
+    }
+    if plain.ends_with("|") {
+        plain = String.from(plain.slice(0, len(plain) - 1));
+    }
+    return plain.split("|").map(func(c: &String) -> String { return String.from(c.trim()); });
+}
+
+func is_rule(line: str) -> bool {
+    bare = line.replace(" ", "");
+    return len(bare) >= 3 && (bare.replace("-", "") == "" || bare.replace("*", "") == "" || bare.replace("_", "") == "");
+}
+
+func is_table_line(line: str) -> bool {
+    return line.contains("|") && line.contains("-") && line.replace("|", "").replace("-", "").replace(":", "").replace(" ", "") == "";
+}
+
+func blocks_of(text: str) -> Vec[Block] {
+    mut out: Vec[Block] = Vec.new();
+    lines = text.replace("\r\n", "\n").split("\n");
+    mut para: Vec[String] = Vec.new();
+    mut i = 0;
+    while i < len(lines) {
+        line = lines[i].clone();
+        bare = String.from(line.trim());
+        special = len(bare) == 0 || bare.starts_with("```") || level_of(bare) > 0 || bare.starts_with(">") || is_rule(bare) || item_of(bare).is_some() || (bare.starts_with("![") && bare.ends_with(")"))
+            || (i + 1 < len(lines) && bare.contains("|") && is_table_line(lines[i + 1]));
+        if special && len(para) > 0 {
+            out.push(Block.Text(para.join(" ")));
+            para.clear();
+        }
+        i += 1;
+        if len(bare) == 0 {
+            continue;
+        }
+        if bare.starts_with("```") {
+            mut code: Vec[String] = Vec.new();
+            while i < len(lines) && !lines[i].trim().starts_with("```") {
+                code.push(lines[i].clone());
+                i += 1;
+            }
+            i += 1;
+            out.push(Block.Code(code.join("\n")));
+        } else if level_of(bare) > 0 {
+            n = level_of(bare);
+            out.push(Block.Heading(n, String.from(bare.slice(n, len(bare)).trim())));
+        } else if bare.starts_with(">") {
+            mut quote = Vec.from([String.from(bare.slice(1, len(bare)).trim())]);
+            while i < len(lines) && lines[i].trim().starts_with(">") {
+                next = lines[i].trim();
+                quote.push(String.from(next.slice(1, len(next)).trim()));
+                i += 1;
+            }
+            out.push(Block.Quote(quote.join(" ")));
+        } else if is_rule(bare) {
+            out.push(Block.Line);
+        } else if let Some((mark, rest)) = item_of(bare) {
+            mut whole = rest;
+            deep = spaces_of(line);
+            // lines that go on with it
+            while i < len(lines) && len(lines[i].trim()) > 0 && item_of(lines[i].trim()).is_none() && spaces_of(lines[i]) > deep {
+                whole = f"{whole} {lines[i].trim()}";
+                i += 1;
+            }
+            mut box = -1;
+            for k, start in ["[ ] ", "[x] ", "[X] "] {
+                if whole.starts_with(start) {
+                    box = min(k, 1);
+                    whole = String.from(whole.slice(4, len(whole)));
+                    break;
+                }
+            }
+            out.push(Block.Item(min(deep / 2, 8), mark, box, whole));
+        } else if bare.starts_with("![") && bare.ends_with(")") && bare.contains("](") {
+            let (about, file) = bare.slice(2, len(bare) - 1).split_once("](").unwrap();
+            out.push(Block.Image(about, file));
+        } else if i < len(lines) && bare.contains("|") && is_table_line(lines[i]) {
+            mut rows = Vec.from([cells_of(bare)]);
+            i += 1;
+            while i < len(lines) && lines[i].contains("|") {
+                rows.push(cells_of(lines[i]));
+                i += 1;
+            }
+            out.push(Block.Table(rows));
+        } else {
+            para.push(bare);
+        }
+    }
+    if len(para) > 0 {
+        out.push(Block.Text(para.join(" ")));
+    }
+    return out;
+}
+
+// **bold**, *slanted*, `code` and [links](address) of one paragraph
+pub func spans_of(text: str) -> Vec[Span] {
+    mut out: Vec[Span] = Vec.new();
+    mut now = String.new();
+    mut bold = false;
+    mut slanted = false;
+    bytes = text.bytes();
+    end = len(bytes);
+    mut i = 0;
+    // where the plain part that isn't in now yet starts
+    mut from = 0;
+    while i < end {
+        c = int(bytes[i]);
+        // only \ ` [ * _ mean something, all of them are one byte
+        if c != 92 && c != 96 && c != 91 && c != 42 && c != 95 {
+            i += 1;
+            continue;
+        }
+        rest = text.slice(i, end);
+        double = rest.starts_with("**") || rest.starts_with("__");
+        mut used = 0;
+        mut found: Option[Span] = None;
+        mut turn = 0;
+        if c == 92 && i + 1 < end && is_mark(int(bytes[i + 1])) {
+            now.push(text.slice(from, i));
+            now.push(text.slice(i + 1, i + 2));
+            i += 2;
+            from = i;
+            continue;
+        } else if c == 96 {
+            if let Some(close) = text.slice(i + 1, end).find("`") {
+                found = Some(Span { text: String.from(text.slice(i + 1, i + 1 + close)), code: true });
+                used = close + 2;
+            }
+        } else if c == 91 {
+            if let Some(close) = rest.find("](") {
+                if let Some(last) = text.slice(i + close, end).find(")") {
+                    found = Some(Span { text: String.from(text.slice(i + 1, i + close)), bold, slanted, link: String.from(text.slice(i + close + 2, i + close + last)) });
+                    used = close + last + 1;
+                }
+            }
+        } else if double && (bold || text.slice(i + 2, end).contains(text.slice(i, i + 2))) {
+            turn = 1;
+            used = 2;
+        } else if c == 42 && !double && (slanted || (text.slice(i + 1, end).contains("*") && !rest.starts_with("* "))) {
+            turn = 2;
+            used = 1;
+        }
+        if used == 0 {
+            i += if double { 2 } else { 1 };
+            continue;
+        }
+        now.push(text.slice(from, i));
+        push_span(&mut out, &mut now, bold, slanted);
+        if let Some(one) = found {
+            out.push(one);
+        }
+        if turn == 1 {
+            bold = !bold;
+        } else if turn == 2 {
+            slanted = !slanted;
+        }
+        i += used;
+        from = i;
+    }
+    now.push(text.slice(from, end));
+    push_span(&mut out, &mut now, bold, slanted);
+    return out;
+}
+
+// ascii that isn't a letter, a digit or a space
+func is_mark(b: int) -> bool {
+    return (b > 32 && b < 48) || (b > 57 && b < 65) || (b > 90 && b < 97) || (b > 122 && b < 127);
+}
+
+func push_span(out: &mut Vec[Span], now: &mut String, bold: bool, slanted: bool) {
+    if len(*now) > 0 {
+        out.push(Span { text: now.clone(), bold, slanted });
+        *now = String.new();
+    }
+}
+
+impl Rich for base.Ui {
+    // a paragraph made of parts. the address of the link that was clicked, which ui.open_url can open
+    func rich(mut self, spans: &Vec[Span], size: int = 0) -> Option[String] {
+        t = self.theme;
+        points = if size > 0 { float(size) } else { t.size };
+        mut whole = String.new();
+        for s in spans {
+            whole.push(s.text);
+        }
+        id = self.id_of(whole);
+        i = self.open(base.Node { id, dir: base.Dir.Row, wrap: true, fill: true, align_: base.Align.Center });
+        self.say(i, access.info(access.Role.Text, whole));
+        mut hit: Option[String] = None;
+        for k, s in spans {
+            one = fonts.hash_int(id, k + 1);
+            linked = len(s.link) > 0;
+            d = if linked { self.did(one) } else { base.Did {} };
+            color = if linked { t.accent } else { self.tone(s.tone) };
+            mut first = true;
+            // a line can break after each word, so each one is a text of its own
+            for word in pieces(s.text) {
+                mut w = self.words_of(word, if s.bold { 700 } else { 400 }, color, if s.code { points - 1.0 } else { points });
+                w.face = if s.code { fonts.Face.Mono } else if s.slanted { fonts.Face.Slanted } else { fonts.Face.Text };
+                n = self.words_node(w, base.Node { id: if linked && first { one } else { 0 }, hit: linked, focusable: linked && first, press: linked, back: if s.code { t.text.fade(0.07) } else { draw.Color {} }, pad_y: if s.code { 1.0 } else { 0.0 } });
+                if linked {
+                    self.draw_on(n, base.Shape.Box(base.px(0.0), base.part(1.0, -2.0), base.part(1.0), base.px(1.0), 0.0, t.accent.fade(if d.hover { 1.0 } else { 0.4 })));
+                    if first {
+                        self.say(n, access.info(access.Role.Link, s.text));
+                    }
+                }
+                first = false;
+            }
+            if d.hover {
+                self.cursor = int(sdl.SDL_SYSTEM_CURSOR_POINTER);
+            }
+            if d.clicked {
+                hit = Some(s.link.clone());
+            }
+        }
+        self.end();
+        return hit;
+    }
+
+    // shows a text written in markdown: headings, lists, tables, code, quotes, pictures and links. links are opened,
+    // unless open is false. the address that was clicked comes back
+    func markdown(mut self, name: str, text: str, open: bool = true) -> Option[String] {
+        t = self.theme;
+        id = self.id_of(name);
+        self.open(base.Node { id, gap: 10.0, fill: true });
+        mut hit: Option[String] = None;
+        for k, b in blocks_of(text) {
+            self.open(base.Node { id: fonts.hash_int(id, k + 1), fill: true });
+            got: Option[String] = match b {
+                Block.Heading(level, words) => {
+                    if k > 0 {
+                        self.space(4);
+                    }
+                    self.heading(words.replace("**", "").replace("`", ""), min(level, 3));
+                    None
+                }
+                Block.Text(words) => self.rich(&spans_of(words)),
+                Block.Code(code) => {
+                    self.next_is(name: "code");
+                    self.open(base.Node { fill: true, back: t.sunken, radius: t.radius, pad_x: 12.0, pad_y: 10.0, id: fonts.hash_int(id, 5000 + k), scroll_x: true, clip: true });
+                    mut w = self.words_of(code, 400, t.text, t.size - 1.0);
+                    w.face = fonts.Face.Mono;
+                    j = self.words_node(w, base.Node { id: fonts.hash_int(id, 9000 + k) });
+                    self.say(j, access.info(access.Role.Text, code));
+                    self.end();
+                    None
+                }
+                Block.Quote(words) => {
+                    q = self.open(base.Node { fill: true, pad_x: 16.0, pad_y: 4.0 });
+                    self.draw_on(q, base.Shape.Box(base.px(0.0), base.px(0.0), base.px(3.0), base.part(1.0), 1.5, t.accent.fade(0.6)));
+                    mut spans = spans_of(words);
+                    for j in 0..len(spans) {
+                        spans[j].tone = base.Tone.Quiet;
+                    }
+                    r = self.rich(&spans);
+                    self.end();
+                    r
+                }
+                Block.Item(deep, mark, box, words) => {
+                    self.open(base.Node { dir: base.Dir.Row, gap: 8.0, fill: true });
+                    self.space(4 + deep * 20);
+                    if box >= 0 {
+                        mut on = box == 1;
+                        self.next_is(name: words);
+                        self.check("", &mut on);
+                    } else {
+                        self.words_node(self.words_of(mark, 600, t.quiet), base.Node { min_w: 14.0 });
+                    }
+                    self.open(base.Node { grow: 1.0, fill: true });
+                    r = self.rich(&spans_of(words));
+                    self.end();
+                    self.end();
+                    r
+                }
+                Block.Image(about, file) => {
+                    self.image(file, about: about);
+                    None
+                }
+                Block.Table(rows) => {
+                    self.md_table(rows)
+                }
+                Block.Line => {
+                    self.separator();
+                    None
+                }
+            };
+            if got.is_some() {
+                hit = got;
+            }
+            self.end();
+        }
+        self.end();
+        if open {
+            if let Some(address) = &hit {
+                self.open_url(address);
+            }
+        }
+        return hit;
+    }
+
+    func md_table(mut self, rows: &Vec[Vec[String]]) -> Option[String] {
+        t = self.theme;
+        mut hit: Option[String] = None;
+        across = len(rows[0]);
+        self.open(base.Node { fill: true, edge: t.line, radius: t.radius, clip: true });
+        for k, row in rows {
+            line = self.open(base.Node { id: fonts.hash_int(self.nodes[self.top()].id, k + 300), dir: base.Dir.Row, fill: true, pad_x: 4.0, back: if k == 0 { t.sunken } else { draw.Color {} } });
+            if k > 0 {
+                self.draw_on(line, base.Shape.Box(base.px(0.0), base.px(0.0), base.part(1.0), base.px(1.0), 0.0, t.line));
+            }
+            for c in 0..across {
+                self.open(base.Node { id: fonts.hash_int(self.nodes[line].id, c + 1), grow: 1.0, fix_w: 1.0, min_w: 40.0, pad_x: 8.0, pad_y: 7.0 });
+                cell = if c < len(row) { row[c].clone() } else { String.new() };
+                mut spans = spans_of(cell);
+                if k == 0 {
+                    for j in 0..len(spans) {
+                        spans[j].bold = true;
+                    }
+                }
+                got = self.rich(&spans);
+                if got.is_some() {
+                    hit = got;
+                }
+                self.end();
+            }
+            self.end();
+        }
+        self.end();
+        return hit;
+    }
+}
+
+// words with the space behind them
+func pieces(text: str) -> Vec[String] {
+    mut out: Vec[String] = Vec.new();
+    mut now = String.new();
+    mut gap = false;
+    for c in text.chars() {
+        if gap && c != ' ' {
+            out.push(now);
+            now = String.new();
+        }
+        gap = c == ' ';
+        now.push_char(c);
+    }
+    if len(now) > 0 {
+        out.push(now);
+    }
+    return out;
+}

@@ -58,6 +58,37 @@ impl Canvas for base.Ui {
         self.draw_rect(x - radius, y - radius, radius * 2.0, radius * 2.0, color, radius, border);
     }
 
+    // a line that bends: from a to b, pulled towards c and d
+    func draw_curve(mut self, a: draw.Point, c: draw.Point, d: draw.Point, b: draw.Point, width: float = 2.0, color: Option[draw.Color] = None) {
+        long = abs(a.x - c.x) + abs(a.y - c.y) + abs(c.x - d.x) + abs(c.y - d.y) + abs(d.x - b.x) + abs(d.y - b.y);
+        n = int(long / 8.0).clamp(8, 80);
+        mut points: Vec[draw.Point] = Vec.new();
+        for i in 0..=n {
+            t = float(i) / float(n);
+            u = 1.0 - t;
+            points.push(draw.at(u * u * u * a.x + 3.0 * u * u * t * c.x + 3.0 * u * t * t * d.x + t * t * t * b.x, u * u * u * a.y + 3.0 * u * u * t * c.y + 3.0 * u * t * t * d.y + t * t * t * b.y));
+        }
+        self.draw_line(&points, width, color);
+    }
+
+    // goes from one color to the other, downwards or sideways
+    func draw_fade(mut self, x: float, y: float, w: float, h: float, from: draw.Color, to: draw.Color, sideways: bool = false) {
+        i = self.pen_at();
+        right = if sideways { to } else { from };
+        left = if sideways { from } else { to };
+        self.draw_on(i, base.Shape.Blend(base.px(x), base.px(y), base.px(w), base.px(h), from, right, to, left));
+    }
+
+    // a picture from a file. false when it can't be read
+    func draw_image(mut self, file: str, x: float, y: float, w: float, h: float, radius: float = 0.0) -> bool {
+        i = self.pen_at();
+        if let Some(p) = self.picture(file) {
+            self.draw_on(i, base.Shape.Photo(p.texture, base.px(x), base.px(y), base.px(w), base.px(h), radius, draw.rgb(0xffffff)));
+            return true;
+        }
+        return false;
+    }
+
     // angles like on a clock, 0 is to the right
     func draw_arc(mut self, x: float, y: float, radius: float, from: float, to: float, width: float = 2.0, color: Option[draw.Color] = None) {
         c = color.unwrap_or(self.theme.accent);

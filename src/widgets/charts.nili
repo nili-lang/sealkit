@@ -12,6 +12,15 @@ pub struct Series {
     values: Vec[float],
 }
 
+pub struct Dots {
+    name: String,
+    points: Vec[draw.Point],
+}
+
+pub func dots(name: str, points: &Vec[draw.Point]) -> Dots {
+    return Dots { name: String.from(name), points: points.clone() };
+}
+
 pub func series(name: str, values: &Vec[float]) -> Series {
     return Series { name: String.from(name), values: values.clone() };
 }
@@ -175,6 +184,74 @@ impl Charts for base.Ui {
             }
         }
         self.legend(bars);
+        self.end();
+    }
+
+    // points by two numbers, one color for each group
+    func dots_chart(mut self, name: str, groups: &Vec[Dots], height: int = 240) {
+        t = self.theme;
+        mut xs: Vec[float] = Vec.new();
+        mut ys: Vec[float] = Vec.new();
+        mut parts: Vec[String] = Vec.new();
+        for g in groups {
+            parts.push(f"{g.name}: {len(g.points)}");
+            for p in &g.points {
+                if real(p.x) && real(p.y) {
+                    xs.push(p.x);
+                    ys.push(p.y);
+                }
+            }
+        }
+        r = self.chart_box(name, &Vec.new(), &Vec.new(), height);
+        self.said[self.nodes[self.last].said].value = parts.join(", ");
+        let (low, high) = span_of(&Vec.from([series("", &ys)]), false, false);
+        let (left, right) = span_of(&Vec.from([series("", &xs)]), false, false);
+        p = self.axes(r, low, high, &Vec.new(), false);
+        small = t.size - 3.0;
+        step = step_for(right - left, max(2, int(p.w / 90.0)));
+        mut k = int(math.ceil(left / step - 0.0001));
+        while float(k) * step <= right + step * 0.001 {
+            x = p.x + (float(k) * step - left) / (right - left) * p.w;
+            self.draw_rect(x - 0.5, p.y, 1.0, p.h, Some(t.line.fade(0.35)));
+            text = short(float(k) * step);
+            wide = self.lay(text, small).w;
+            self.draw_text(text, (x - wide / 2.0).clamp(0.0, max(0.0, r.w - wide)), p.y + p.h + 7.0, int(small), color: Some(t.quiet));
+            k += 1;
+        }
+        m = self.mouse();
+        over = self.hovered();
+        mut near = (0, 0);
+        mut best = 14.0;
+        for g in 0..len(groups) {
+            c = color_of(g, t.dark);
+            for j in 0..len(groups[g].points) {
+                q = groups[g].points[j];
+                if !real(q.x) || !real(q.y) {
+                    continue;
+                }
+                x = p.x + (q.x - left) / (right - left) * p.w;
+                self.draw_circle(x, p.at(q.y), 5.0, Some(t.ground));
+                self.draw_circle(x, p.at(q.y), 4.0, Some(c.fade(0.85)));
+                far = math.sqrt((m.x - x) * (m.x - x) + (m.y - p.at(q.y)) * (m.y - p.at(q.y)));
+                if over && far < best {
+                    best = far;
+                    near = (g, j);
+                }
+            }
+        }
+        if best < 14.0 {
+            q = groups[near.0].points[near.1];
+            x = p.x + (q.x - left) / (right - left) * p.w;
+            self.draw_circle(x, p.at(q.y), 7.0, Some(t.text), 1.5);
+            kept = self.last;
+            pop = self.open_popup(base.Node { id: fonts.hash_int(self.nodes[self.pen_at()].id, 6), at_x: self.mouse_x + 16.0, at_y: self.mouse_y + 14.0, pad_x: 11.0, pad_y: 8.0, gap: 4.0, back: t.raised, edge: t.line, radius: t.radius, shadow: 12.0 });
+            self.nodes[pop].passes = true;
+            self.label(groups[near.0].name, size: int(t.size) - 2, tone: base.Tone.Quiet, wrap: false);
+            self.label(f"{short(q.x)}, {short(q.y)}", weight: 600, wrap: false);
+            self.end();
+            self.last = kept;
+        }
+        self.legend(&groups.map(func(g: &Dots) -> Series { return Series { name: g.name.clone(), values: Vec.new() }; }));
         self.end();
     }
 

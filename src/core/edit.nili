@@ -254,6 +254,56 @@ impl Edit {
         self.replace(text, a, b, with, typed);
     }
 
+    // the lines that are picked go four letters in, or out
+    func shift_lines(mut self, text: &mut String, out: bool) {
+        let (a, _) = line_around(*text, self.from());
+        // a selection that ends at the start of a line doesn't mean that line
+        last = if self.to() > self.from() && text.slice(0, self.to()).ends_with("\n") { self.to() - 1 } else { self.to() };
+        let (_, b) = line_around(*text, last);
+        mut lines: Vec[String] = Vec.new();
+        for line in text.slice(a, b).split("\n") {
+            if !out {
+                lines.push(if len(line) > 0 { f"    {line}" } else { String.new() });
+                continue;
+            }
+            mut n = 0;
+            while n < 4 && line.slice(n, len(line)).starts_with(" ") {
+                n += 1;
+            }
+            if n == 0 && line.starts_with("\t") {
+                n = 1;
+            }
+            lines.push(String.from(line.slice(n, len(line))));
+        }
+        put = lines.join("\n");
+        self.replace(text, a, b, put);
+        self.select(a, a + len(put));
+    }
+
+    // the lines that are picked change places with the one above or below
+    func move_lines(mut self, text: &mut String, up: bool) {
+        let (a, _) = line_around(*text, self.from());
+        let (_, b) = line_around(*text, self.to());
+        from = self.from() - a;
+        to = self.to() - a;
+        if (up && a == 0) || (!up && b >= len(*text)) {
+            return;
+        }
+        mine = String.from(text.slice(a, b));
+        if up {
+            let (c, d) = line_around(*text, a - 1);
+            other = String.from(text.slice(c, d));
+            self.replace(text, c, b, f"{mine}\n{other}");
+            self.select(c + from, c + to);
+        } else {
+            let (c, d) = line_around(*text, b + 1);
+            other = String.from(text.slice(c, d));
+            self.replace(text, a, d, f"{other}\n{mine}");
+            at = a + len(other) + 1;
+            self.select(at + from, at + to);
+        }
+    }
+
     func undo_step(mut self, text: &mut String) -> bool {
         if let Some(s) = self.done.pop() {
             if !holds(*text, s.at, s.added) {
