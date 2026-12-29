@@ -259,7 +259,11 @@ impl Fonts {
         if len(own) > 0 {
             return Some(Place { file: own, index: 0 });
         }
+        lean = face == Face.Slanted;
         if self.system == "Windows" {
+            if lean {
+                return first_there(WINDOWS, &Vec.from([if weight >= 600 { "segoeuiz.ttf" } else { "segoeuii.ttf" }, "ariali.ttf", "arial.ttf"]));
+            }
             if face == Face.Mono {
                 return first_there(WINDOWS, &Vec.from([if weight >= 600 { "consolab.ttf" } else { "consola.ttf" }, "cour.ttf"]));
             }
@@ -275,7 +279,7 @@ impl Fonts {
         w = if weight >= 700 { 200 } else if weight >= 600 { 180 } else if weight >= 500 { 100 } else { 80 };
         family = if face == Face.Mono { "monospace" } else { "Inter,Noto Sans,Cantarell,Ubuntu,DejaVu Sans,sans-serif" };
         ikwid {
-            if let Some(p) = ask(&self.config, f"{family}:weight={w}:slant=0", 0) {
+            if let Some(p) = ask(&self.config, f"{family}:weight={w}:slant={if lean { 100 } else { 0 }}", 0) {
                 return Some(p);
             }
         }
@@ -300,8 +304,10 @@ impl Fonts {
             if weight >= 600 && sdl.TTF_GetFontWeight(font) < 500 && self.system != "Linux" {
                 style = u32(sdl.TTF_STYLE_BOLD);
             }
-            if face == Face.Slanted {
+            // no leaning file there, so the upright one is bent. it can't sit between pixels then
+            if face == Face.Slanted && u32(sdl.TTF_GetFontStyle(font)) & u32(sdl.TTF_STYLE_ITALIC) == 0 {
                 style = style | u32(sdl.TTF_STYLE_ITALIC);
+                sdl.TTF_SetFontHinting(font, sdl.TTF_HINTING_LIGHT);
             }
             if style != 0 {
                 sdl.TTF_SetFontStyle(font, style);

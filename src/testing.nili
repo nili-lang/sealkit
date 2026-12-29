@@ -72,7 +72,7 @@ impl Testing for base.Ui {
                 if s.hit || s.focusable {
                     return Some(i - 1);
                 }
-                if text < 0 {
+                if text < 0 || (self.told[s.said].role != access.Role.Text && self.told[self.spots[text].said].role == access.Role.Text) {
                     text = i - 1;
                 }
             }

@@ -148,6 +148,10 @@ impl Layout for base.Ui {
             if n.scroll_x {
                 low = min(low, 40.0);
             }
+            if n.ratio > 0.0 {
+                fit = n.natural_w;
+                low = min(fit, 24.0);
+            }
             if n.fix_w >= 0.0 {
                 fit = n.fix_w;
                 low = n.fix_w;
@@ -240,6 +244,10 @@ impl Layout for base.Ui {
             }
             fit += n.pad_y * 2.0;
             low += n.pad_y * 2.0;
+            if n.ratio > 0.0 {
+                fit = n.w * n.ratio;
+                low = fit;
+            }
             if n.scroll_y {
                 low = min(low, 40.0);
             }

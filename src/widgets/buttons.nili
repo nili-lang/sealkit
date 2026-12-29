@@ -58,7 +58,6 @@ impl Buttons for base.Ui {
         return d.clicked;
     }
 
-    // the name is for the tip and for screen readers, a button without one says nothing to them
     // one of the places in a program, for a list of them at the side. on is the one that is open
     func nav(mut self, text: str, on: bool, icon: icons.Icon = icons.Icon.None) -> bool {
         id = self.id_of(text);
@@ -79,6 +78,7 @@ impl Buttons for base.Ui {
         return d.clicked && !on;
     }
 
+    // the name is for the tip and for screen readers, a button without one says nothing to them
     func icon_button(mut self, icon: icons.Icon, name: str, kind: base.Kind = base.Kind.Ghost, small: bool = false) -> bool {
         if len(self.next.tip) == 0 {
             self.next.tip = String.from(name);

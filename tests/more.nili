@@ -119,7 +119,7 @@ func pages(ui: &mut sealkit.Ui, s: &mut kit.S) {
         s.order.remove(ui.closed_tab());
         s.count += 1;
     }
-    k = ui.crumbs("Way", &strings(&Vec.from(["Home", "Pictures", "Seals"])));
+    k = ui.crumbs("Way", &Vec.from(["Home", "Pictures", "Seals"]));
     if k >= 0 {
         s.said = to_string(k);
     }
@@ -171,11 +171,11 @@ func choose(ui: &mut sealkit.Ui, m: &mut More) {
     ui.slider_range("Price", &mut m.price, 0.0, 100.0, 5.0);
     ui.time("Alarm", &mut m.clock);
     ui.combo_many("Fish", &mut m.many, &Vec.from(["Herring", "Cod", "Squid"]), 200);
-    ui.suggest("Town", &mut m.town, &strings(&Vec.from(["Bergen", "Bodø", "Tromsø", "Trondheim"])));
+    ui.suggest("Town", &mut m.town, &Vec.from(["Bergen", "Bodø", "Tromsø", "Trondheim"]));
     if ui.entered() {
         m.done += 1;
     }
-    ui.tags("Labels", &mut m.tags, &strings(&Vec.from(["ice", "island"])));
+    ui.tags("Labels", &mut m.tags, &Vec.from(["ice", "island"]));
     ui.end();
 }
 

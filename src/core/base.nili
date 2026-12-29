@@ -131,6 +131,9 @@ pub struct Node {
     scroll_y: bool = false,
     clip: bool = false,
     no_bar: bool = false,
+    // a picture: as wide as this if there is room, and the height follows
+    ratio: float = 0.0,
+    natural_w: float = 0.0,
     // stays where it is while the others go sideways
     stick: bool = false,
     // on top, but the mouse goes through

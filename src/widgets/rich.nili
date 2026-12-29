@@ -2,6 +2,7 @@
 import src.core.base;
 import src.graphics.draw;
 import src.graphics.fonts;
+import src.graphics.icons;
 import src.native.access;
 import src.native.sdl;
 
@@ -274,7 +275,7 @@ impl Rich for base.Ui {
             for word in pieces(s.text) {
                 mut w = self.words_of(word, if s.bold { 700 } else { 400 }, color, if s.code { points - 1.0 } else { points });
                 w.face = if s.code { fonts.Face.Mono } else if s.slanted { fonts.Face.Slanted } else { fonts.Face.Text };
-                n = self.words_node(w, base.Node { id: if linked && first { one } else { 0 }, hit: linked, focusable: linked && first, press: linked, back: if s.code { t.text.fade(0.07) } else { draw.Color {} }, pad_y: if s.code { 1.0 } else { 0.0 } });
+                n = self.words_node(w, base.Node { id: if linked && first { one } else { 0 }, hit: linked, focusable: linked && first, press: linked, back: if s.code { t.text.fade(0.07) } else { draw.Color {} }, radius: 3.0, pad_y: if s.code { 1.0 } else { 0.0 } });
                 if linked {
                     self.draw_on(n, base.Shape.Box(base.px(0.0), base.part(1.0, -2.0), base.part(1.0), base.px(1.0), 0.0, t.accent.fade(if d.hover { 1.0 } else { 0.4 })));
                     if first {
@@ -337,9 +338,15 @@ impl Rich for base.Ui {
                     self.open(base.Node { dir: base.Dir.Row, gap: 8.0, fill: true });
                     self.space(4 + deep * 20);
                     if box >= 0 {
-                        mut on = box == 1;
-                        self.next_is(name: words);
-                        self.check("", &mut on);
+                        i = self.open(base.Node { id: fonts.hash_int(id, 7000 + k), dir: base.Dir.Row, fix_w: 17.0, fix_h: 17.0, align_: base.Align.Center, justify: base.Align.Center, radius: 4.0, back: if box == 1 { t.accent } else { t.panel }, edge: if box == 1 { t.accent } else { t.line } });
+                        mut said = access.info(access.Role.Check, words);
+                        said.checked = box;
+                        said.read_only = true;
+                        self.say(i, said);
+                        if box == 1 {
+                            self.draw_on(i, base.Shape.Icon(icons.Icon.Check, base.px(2.0), base.px(2.0), 13.0, t.on_accent));
+                        }
+                        self.end();
                     } else {
                         self.words_node(self.words_of(mark, 600, t.quiet), base.Node { min_w: 14.0 });
                     }
@@ -379,14 +386,25 @@ impl Rich for base.Ui {
         t = self.theme;
         mut hit: Option[String] = None;
         across = len(rows[0]);
-        self.open(base.Node { fill: true, edge: t.line, radius: t.radius, clip: true });
+        // as wide as its longest text each, and what is left or missing is shared
+        mut wide: Vec[float] = Vec.new();
+        for c in 0..across {
+            mut w = 24.0;
+            for row in rows {
+                if c < len(row) {
+                    w = max(w, self.lay(row[c], t.size, 600).w + 24.0);
+                }
+            }
+            wide.push(w);
+        }
+        self.open(base.Node { id: fonts.hash_int(self.nodes[self.top()].id, 299), fill: true, edge: t.line, radius: t.radius, clip: true });
         for k, row in rows {
-            line = self.open(base.Node { id: fonts.hash_int(self.nodes[self.top()].id, k + 300), dir: base.Dir.Row, fill: true, pad_x: 4.0, back: if k == 0 { t.sunken } else { draw.Color {} } });
+            line = self.open(base.Node { id: fonts.hash_int(self.nodes[self.top()].id, k + 300), dir: base.Dir.Row, fill: true, back: if k == 0 { t.sunken } else { draw.Color {} } });
             if k > 0 {
                 self.draw_on(line, base.Shape.Box(base.px(0.0), base.px(0.0), base.part(1.0), base.px(1.0), 0.0, t.line));
             }
             for c in 0..across {
-                self.open(base.Node { id: fonts.hash_int(self.nodes[line].id, c + 1), grow: 1.0, fix_w: 1.0, min_w: 40.0, pad_x: 8.0, pad_y: 7.0 });
+                self.open(base.Node { id: fonts.hash_int(self.nodes[line].id, c + 1), grow: wide[c], min_w: 44.0, pad_x: 12.0, pad_y: 7.0 });
                 cell = if c < len(row) { row[c].clone() } else { String.new() };
                 mut spans = spans_of(cell);
                 if k == 0 {

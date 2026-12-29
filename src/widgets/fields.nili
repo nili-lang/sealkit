@@ -253,10 +253,11 @@ impl Fields for base.Ui {
             self.text_wanted = self.text_wanted || !how.read_only;
         }
         scrolls = how.many && how.height >= 0.0;
+        mut gutter = 0.0;
         if scrolls {
             self.open(base.Node { id: fonts.hash_int(id, 2), dir: if how.numbers { base.Dir.Row } else { base.Dir.Column }, grow: 1.0, fill: true, scroll_y: true, scroll_x: !how.wrap, clip: true });
             if how.numbers {
-                self.line_numbers(&lines, view_top(self.rect_of(fonts.hash_int(id, 2)), r), size, face, caret, whole);
+                gutter = self.line_numbers(&lines, view_top(self.rect_of(fonts.hash_int(id, 2)), r), size, face, caret, whole);
             }
         }
         view = if scrolls { self.rect_of(fonts.hash_int(id, 2)) } else { r };
@@ -280,7 +281,7 @@ impl Fields for base.Ui {
                 widest = max(widest, float(l.to - l.from) * size * 0.63);
             }
         }
-        k = self.add(base.Node { id: inner, grow: if scrolls { 0.0 } else { 1.0 }, fill: true, fix_h: if how.many { whole } else { high }, clip: !how.many, min_w: widest });
+        k = self.add(base.Node { id: inner, grow: if scrolls && !how.numbers { 0.0 } else { 1.0 }, fill: true, fix_h: if how.many { whole } else { high }, clip: !how.many, min_w: widest });
         if frame && self.focus == id && self.state(id).want_x > 0.0 && scrolls && view.h > 0.0 {
             // the cursor moved, so it has to be seen
             self.state(id).want_x = 0.0;
@@ -293,8 +294,8 @@ impl Fields for base.Ui {
             if !how.wrap {
                 if place.x < s.want_x + 4.0 {
                     s.want_x = max(0.0, place.x - 30.0);
-                } else if place.x > s.want_x + view.w - 8.0 {
-                    s.want_x = place.x - view.w + 40.0;
+                } else if place.x + gutter > s.want_x + view.w - 8.0 {
+                    s.want_x = place.x + gutter - view.w + 40.0;
                 }
             }
         }
@@ -382,7 +383,7 @@ impl Fields for base.Ui {
     }
 
     // the numbers at the side of a code area, they stay when the lines go sideways
-    func line_numbers(mut self, lines: &Vec[Line], top: float, size: float, face: fonts.Face, caret: int, whole: float) {
+    func line_numbers(mut self, lines: &Vec[Line], top: float, size: float, face: fonts.Face, caret: int, whole: float) -> float {
         t = self.theme;
         digits = max(2, len(to_string(len(lines))));
         wide = self.lay("0", size, 400, face).w;
@@ -396,6 +397,7 @@ impl Fields for base.Ui {
             text = self.lay(to_string(n + 1), size, 400, face);
             self.draw_on(k, base.Shape.Text(text, base.px(room - 14.0 - text.w), base.px(lines[n].y), if n == now { t.text } else { t.quiet.fade(0.7) }));
         }
+        return room;
     }
 
     // the last line that starts above a height

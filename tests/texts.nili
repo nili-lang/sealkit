@@ -69,3 +69,21 @@ func test_empty_place() {
     r = ui.find("Write one").unwrap();
     assert(abs(r.x + r.w / 2.0 - 450.0) < 2.0 && r.y > ui.find("No notes yet").unwrap().y);
 }
+
+func picture_page(ui: &mut sealkit.Ui, s: &mut kit.S) {
+    ui.column();
+    ui.image(s.text, about: "Notes");
+    ui.image(s.text, about: "Small", width: 100);
+    ui.image("not there.png", about: "Lost");
+    ui.end();
+}
+
+func test_a_picture_gets_smaller() {
+    mut ui = sealkit.headless(400, 900);
+    mut s = kit.new();
+    s.text = String.from("pictures/notes.png");
+    kit.run(&mut ui, &mut s, picture_page);
+    a = ui.find("Notes").unwrap();
+    b = ui.find("Small").unwrap();
+    assert(a.w == 400.0 && abs(a.h / a.w - b.h / b.w) < 0.02 && b.w == 100.0);
+}

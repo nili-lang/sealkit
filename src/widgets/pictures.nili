@@ -84,7 +84,8 @@ impl Pictures for base.Ui {
         w = if width > 0 { float(width) } else if height > 0 { p.w * float(height) / p.h } else { p.w };
         h = if height > 0 { float(height) } else { p.h * w / p.w };
         id = self.id_of(name);
-        i = self.add(base.Node { id, fix_w: w, fix_h: h });
+        // in its own size it still gets smaller when there is no room
+        i = self.add(if width == 0 && height == 0 { base.Node { id, natural_w: w, ratio: h / w } } else { base.Node { id, fix_w: w, fix_h: h } });
         self.draw_on(i, base.Shape.Image(p.texture, float(radius), draw.rgb(0xffffff)));
         if len(about) > 0 {
             self.say(i, access.info(access.Role.Image, about));

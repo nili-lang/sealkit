@@ -143,7 +143,7 @@ impl Choosers for base.Ui {
     }
 
     // a field with ideas under it for what is being written. any other text is fine too
-    func suggest(mut self, name: str, text: &mut String, ideas: &Vec[String], hint: str = "") -> bool {
+    func suggest[T: menus.Textual](mut self, name: str, text: &mut String, ideas: &Vec[T], hint: str = "") -> bool {
         key = if len(self.next.key) > 0 { self.next.key.clone() } else { String.from(name) };
         id = self.named(key);
         panel = fonts.hash_int(id, 31);
@@ -157,7 +157,8 @@ impl Choosers for base.Ui {
         }
         mut found: Vec[int] = Vec.new();
         if self.focus == id && self.state(panel).whole >= 0 && len(low) > 0 {
-            for k, o in ideas {
+            for k, one in ideas {
+                o = one.as_text();
                 if len(found) < 8 && o != *text && o.to_lower().contains(low) {
                     found.push(k);
                 }
@@ -192,8 +193,8 @@ impl Choosers for base.Ui {
                 one = fonts.hash_int(panel, j + 1);
                 e = self.did(one);
                 i = self.open(base.Node { id: one, dir: base.Dir.Row, pad_x: 9.0, fix_h: t.control - 5.0, fill: true, align_: base.Align.Center, radius: 5.0, hit: true, press: true, back: if j + 1 == at || e.hover { t.accent.fade(0.16) } else { draw.Color {} } });
-                self.say(i, access.info(access.Role.Option_, ideas[k]));
-                self.words_node(self.words_of(ideas[k], 400, t.text), base.Node { grow: 1.0 });
+                self.say(i, access.info(access.Role.Option_, ideas[k].as_text()));
+                self.words_node(self.words_of(ideas[k].as_text(), 400, t.text), base.Node { grow: 1.0 });
                 self.end();
                 if e.clicked {
                     done = k;
@@ -202,7 +203,7 @@ impl Choosers for base.Ui {
             self.end();
         }
         if done >= 0 {
-            *text = ideas[done].clone();
+            *text = ideas[done].as_text();
             end = len(*text);
             self.edits[id].select(end, end);
             self.state(panel).whole = -1;
@@ -215,8 +216,8 @@ impl Choosers for base.Ui {
         return changed;
     }
 
-    // words that can be taken away, with a field for more: enter or a comma puts one in
-    func tags(mut self, name: str, all: &mut Vec[String], ideas: &Vec[String] = &Vec.new()) -> bool {
+    // words that can be taken away, with a field for more: enter or a comma puts one in. ideas are shown while writing
+    func tags[T: menus.Textual](mut self, name: str, all: &mut Vec[String], ideas: &Vec[T]) -> bool {
         id = self.id_of(name);
         t = self.theme;
         mut change = false;

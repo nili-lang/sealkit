@@ -5,17 +5,19 @@ import src.graphics.fonts;
 import src.graphics.icons;
 import src.native.access;
 import src.native.sdl;
+import src.widgets.menus;
 
 pub trait Navigation {}
 
 impl Navigation for base.Ui {
     // the way to where the person is. the number of the one that was clicked, or -1. the last one is here already
-    func crumbs(mut self, name: str, names: &Vec[String]) -> int {
+    func crumbs[T: menus.Textual](mut self, name: str, names: &Vec[T]) -> int {
         mut out = -1;
         id = self.id_of(name);
         i = self.open(base.Node { id, dir: base.Dir.Row, gap: 2.0, align_: base.Align.Center, wrap: true });
         self.say(i, access.info(access.Role.Group, name));
-        for k, n in names {
+        for k, o in names {
+            n = o.as_text();
             if k > 0 {
                 self.icon(icons.Icon.Right, 13, base.Tone.Quiet);
             }
