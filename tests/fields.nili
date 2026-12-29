@@ -20,7 +20,8 @@ func test_field() {
     kit.run(&mut ui, &mut s, field);
     assert(s.text == "İyi günler fok");
     ui.press("backspace");
-    ui.press("ctrl+left");
+    // whole words are the job of alt on a mac
+    ui.press(if ui.mac { "alt+left" } else { "ctrl+left" });
     ui.type_text("x");
     kit.run(&mut ui, &mut s, field);
     assert(s.text == "İyi günler xfo");

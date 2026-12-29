@@ -295,7 +295,7 @@ impl Data for base.Ui {
                 *picked = k;
             }
         }
-        *picked = min(*picked, count - 1);
+        * picked = min(*picked, count - 1);
         if d.focus && count > 0 {
             old = *picked;
             at = max(0, old);
