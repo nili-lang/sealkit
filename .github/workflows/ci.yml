@@ -20,13 +20,13 @@ jobs:
     container: archlinux:latest
     steps:
       - run: pacman -Syu --noconfirm git sdl3 sdl3_ttf fontconfig inter-font ttf-dejavu ttf-jetbrains-mono noto-fonts noto-fonts-cjk noto-fonts-emoji
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: |
           curl -fsSL https://github.com/nili-lang/nili/releases/download/$NILI/nili-$NILI-linux-x86_64.tar.gz | tar xz -C /tmp
           dirname "$(find /tmp -name nili -type f | head -1)" >> "$GITHUB_PATH"
       - run: sh tests/run.sh
       - run: nili run examples/gallery.nili pictures-linux
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: pictures-linux
@@ -36,7 +36,7 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: brew install sdl3 sdl3_ttf
       - run: |
           curl -fsSL https://github.com/nili-lang/nili/releases/download/$NILI/nili-$NILI-macos-arm64.tar.gz | tar xz -C "$RUNNER_TEMP"
@@ -44,7 +44,7 @@ jobs:
           sed -i '' 's|^link = \[|&"-L/opt/homebrew/lib", |' nili.toml
       - run: sh tests/run.sh
       - run: nili run examples/gallery.nili pictures-macos
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: pictures-macos
@@ -60,7 +60,7 @@ jobs:
       SDL: 3.4.22
       SDL_TTF: 3.2.2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: |
           mkdir -p sdl && cd sdl
           curl -fsSLO https://github.com/nili-lang/nili/releases/download/$NILI/nili-$NILI-windows-x86_64.zip
@@ -69,11 +69,11 @@ jobs:
           for z in *.zip; do 7z x -y "$z" > /dev/null; done
           mkdir lib && cp SDL3*/lib/x64/*.lib SDL3*/lib/x64/*.dll lib/
           cygpath -w "$PWD/lib" >> "$GITHUB_PATH"
-          cygpath -w "$(dirname "$(find . -name nili.exe | head -1)")" >> "$GITHUB_PATH"
+          cygpath -w "$(dirname "$(find "$PWD" -name nili.exe | head -1)")" >> "$GITHUB_PATH"
           cd .. && sed -i 's|^link = \[|&"-Lsdl/lib", |' nili.toml && cat nili.toml
       - run: sh tests/run.sh
       - run: nili run examples/gallery.nili pictures-windows
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: pictures-windows

@@ -1,6 +1,7 @@
 // everything sealkit has, one page for each kind.   nili run gallery.nili
 // with a folder it makes a picture of each page there and stops
 import sealkit;
+import std.fs;
 import std.math;
 
 struct Page {
@@ -374,6 +375,9 @@ func main() {
             view(&mut ui, &mut a, &pages);
         }
         return;
+    }
+    if !fs.is_dir(arg(1)) {
+        fs.make_dir(arg(1)).unwrap();
     }
     mut ui = sealkit.headless(960, 700);
     for dark in [false, true] {
