@@ -1,4 +1,4 @@
-// everything sealkit has, one page for each kind.   nili run gallery.nili
+// everything sealkit has, one page for each kind.   nili run examples/gallery.nili
 // with a folder it makes a picture of each page there and stops
 import sealkit;
 import std.fs;
@@ -41,6 +41,19 @@ struct App {
     tree: String,
     ways: Vec[sealkit.Point],
     order: Vec[String],
+    price: (float, float) = (20.0, 65.0),
+    alarm: sealkit.Clock = sealkit.Clock { hour: 7, minute: 30 },
+    fish: Vec[int] = Vec.new(),
+    town: String = String.new(),
+    labels: Vec[String],
+    address: String = String.from("nili at the ice"),
+    palette: bool = false,
+    filter: bool = false,
+    page_number: int = 3,
+    files_open: Vec[String],
+    file_tab: int = 1,
+    photo: int = 4,
+    accent: int = 0,
 }
 
 struct File {
@@ -68,6 +81,8 @@ func new() -> App {
         tree: String.from("src/main.nili"),
         ways: Vec.new(),
         order: Vec.from([String.from("Fish"), String.from("Squid"), String.from("Shrimp"), String.from("Crab")]),
+        labels: Vec.from([String.from("ice"), String.from("swimming")]),
+        files_open: Vec.from([String.from("main.nili"), String.from("seal.nili"), String.from("README.md")]),
     };
 }
 
@@ -133,18 +148,32 @@ func icons_page(ui: &mut sealkit.Ui) {
     ui.end();
 }
 
+// the words of the program in another color
+func code_colors(text: str, dark: bool) -> Vec[sealkit.Mark] {
+    mut out: Vec[sealkit.Mark] = Vec.new();
+    color = sealkit.rgb(if dark { 0x7cc4ff } else { 0x1565a8 });
+    for word in ["func", "for", "in"] {
+        if let Some(at) = text.find(f"{word} ") {
+            out.push(sealkit.Mark { from: at, to: at + len(word), color });
+        }
+    }
+    return out;
+}
+
 func fields(ui: &mut sealkit.Ui, a: &mut App) {
     ui.row(gap: 12);
     ui.field("Name", &mut a.name, "What are you called?");
     ui.field("Password", &mut a.secret, password: true);
     ui.end();
+    ui.next_is(problem: if a.address.contains("@") { "" } else { "An address has an @ in it" });
+    ui.field("Address", &mut a.address);
     ui.row(gap: 12);
     ui.search("Search", &mut a.find);
     ui.number("Amount", &mut a.amount, 0.5);
     ui.whole("Count", &mut a.count, 1, 0, 10);
     ui.end();
-    ui.area("Diary", &mut a.note, height: 170);
-    ui.area("Program", &mut a.code, height: 130, code: true);
+    ui.area("Diary", &mut a.note, height: 150);
+    ui.area("Program", &mut a.code, height: 130, code: true, numbers: true, marks: &code_colors(a.code, ui.is_dark()));
     ui.selectable("Hint", "This text can only be read, but it can be selected and copied.");
 }
 
@@ -153,11 +182,34 @@ func pickers(ui: &mut sealkit.Ui, a: &mut App) {
     ui.combo("Fruit", &mut a.fruit, &Vec.from(["Apple", "Pear", "Quince"]), 150);
     ui.combo("City", &mut a.city, &Vec.from(["Adana", "Ankara", "Antalya", "Bursa", "Edirne", "İstanbul", "İzmir", "Kars", "Konya", "Rize", "Sinop", "Van"]), 170);
     ui.date("Birthday", &mut a.day);
+    ui.time("Alarm", &mut a.alarm);
     ui.color("Color", &mut a.color);
     ui.end();
+    ui.row(gap: 12);
+    ui.combo_many("Fish", &mut a.fish, &Vec.from(["Herring", "Cod", "Squid", "Shrimp"]), 200);
+    ui.suggest("Town", &mut a.town, &Vec.from(["Bergen", "Bodø", "Tromsø", "Trondheim"]), "A town by the sea");
+    ui.end();
+    ui.label(f"Price from {a.price.0:.0} to {a.price.1:.0}");
+    ui.slider_range("Price", &mut a.price, 0.0, 100.0, 5.0);
+    ui.tags("Labels", &mut a.labels, &Vec.from(["ice", "island", "swimming", "sleep"]));
+    ui.crumbs("Way", &Vec.from(["Home", "Pictures", "Seals"]));
+    ui.pager("Page", &mut a.page_number, 12);
+    names = a.files_open.clone();
+    ui.tabs("Files", &mut a.file_tab, &names, closable: true);
+    if ui.closed_tab() >= 0 {
+        a.files_open.remove(ui.closed_tab());
+    }
     ui.tabs("Parts", &mut a.tab, &Vec.from(["General", "Sound", "Keys"]));
     ui.label(["These are the general settings.", "It is quiet here.", "Press something."][a.tab], tone: sealkit.Tone.Quiet);
-    ui.row();
+    ui.row(wrap: true);
+    if ui.button("Filter", icon: sealkit.Icon.Filter) {
+        a.filter = !a.filter;
+    }
+    if ui.popover("Filter", &mut a.filter) {
+        ui.check("Only new ones", &mut a.sends);
+        ui.check("With pictures", &mut a.wifi);
+        ui.end();
+    }
     if ui.menu_button("Actions", sealkit.Icon.Down) {
         ui.menu_item("Rename", "f2", sealkit.Icon.Edit);
         ui.menu_item("Copy", "ctrl+c", sealkit.Icon.Copy);
@@ -175,6 +227,9 @@ func pickers(ui: &mut sealkit.Ui, a: &mut App) {
     }
     if ui.button("Ask something", kind: sealkit.Kind.Danger) {
         a.ask = true;
+    }
+    if ui.button("Everything", icon: sealkit.Icon.Search) {
+        a.palette = true;
     }
     if ui.button("One more window") {
         a.second = true;
@@ -261,11 +316,36 @@ func rows(ui: &mut sealkit.Ui, a: &mut App) {
     ui.end();
 }
 
+README = "# Ringed seals\n\nThey are the **smallest** of all seals, and live in the *Arctic*. A page like this is written in\nmarkdown, with `ui.markdown`, and [links](https://www.nili-lang.org) work.\n\n- they keep holes in the ice open with their claws\n- they can stay under water for `45` minutes\n  - most of the time it is less than ten\n\n- [x] eat\n- [ ] sleep\n\n> The ice was thick, and the seal was not in a hurry.\n\n| Kind | Length | Weight |\n|---|---|---|\n| Ringed | 1.5 m | 70 kg |\n| Harp | 1.8 m | **130 kg** |\n\n```\nfunc main() {\n    print(\"arp\");\n}\n```";
+
+func texts(ui: &mut sealkit.Ui) {
+    ui.markdown("about", README);
+}
+
+func tiles(ui: &mut sealkit.Ui, a: &mut App) {
+    icons = [sealkit.Icon.Image, sealkit.Icon.Music, sealkit.Icon.Video, sealkit.Icon.File, sealkit.Icon.Folder];
+    for i in ui.tiles("Things", 100000, &mut a.photo, 130, 104) {
+        ui.tile(i);
+        ui.icon(icons[i * 7 % 5], 38, sealkit.Tone.Accent);
+        ui.label(f"thing {i + 1}", wrap: false);
+        ui.end();
+    }
+    ui.tiles_end();
+}
+
 func charts(ui: &mut sealkit.Ui, a: &App) {
     months = Vec.from(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
     one = sealkit.series("Ringed seals", &Vec.from([120.0, 135.0, 150.0, 170.0, 160.0, 140.0, 110.0, 95.0, 100.0, 115.0, 130.0, 142.0]));
     two = sealkit.series("Harp seals", &Vec.from([80.0, 82.0, 95.0, 130.0, 145.0, 150.0, 138.0, 120.0, 98.0, 90.0, 84.0, 79.0]));
     ui.line_chart("Seals seen", &months, &Vec.from([one, two]), 190, area: true);
+    mut left: Vec[sealkit.Point] = Vec.new();
+    mut right: Vec[sealkit.Point] = Vec.new();
+    for i in 0..40 {
+        x = float(i * 37 % 41) / 41.0;
+        left.push(sealkit.at(1.1 + x * 0.6, 40.0 + x * 45.0 + float(i * 53 % 17)));
+        right.push(sealkit.at(1.5 + x * 0.5, 90.0 + x * 40.0 + float(i * 29 % 23)));
+    }
+    ui.dots_chart("Length and weight", &Vec.from([sealkit.dots("Ringed", &left), sealkit.dots("Harp", &right)]), 230);
     ui.row(gap: 24, align: sealkit.Align.Start);
     ui.column(grow: 1);
     ui.bar_chart("Fish eaten", &Vec.from(["Mon", "Tue", "Wed", "Thu", "Fri"]), &Vec.from([sealkit.series("Herring", &Vec.from([12.0, 9.0, 14.0, 8.0, 17.0])), sealkit.series("Cod", &Vec.from([5.0, 7.0, 3.0, 9.0, 6.0]))]), 190);
@@ -287,6 +367,8 @@ func paint(ui: &mut sealkit.Ui, a: &mut App) {
         x = r.w * float(i) / 60.0;
         wave.push(sealkit.at(x, 190.0 + math.sin(float(i) / 4.0) * 9.0));
     }
+    ui.draw_fade(1.0, 1.0, r.w - 2.0, 60.0, sealkit.rgb(0x2f8fd0, 0.25), sealkit.rgb(0x2f8fd0, 0.0));
+    ui.draw_curve(sealkit.at(30.0, 40.0), sealkit.at(140.0, 10.0), sealkit.at(90.0, 170.0), sealkit.at(230.0, 120.0), 3.0, Some(sealkit.rgb(0x2a9d7f)));
     ui.draw_line(&wave, 3.0);
     ui.draw_icon(sealkit.Icon.Seal, r.w / 2.0 - 50.0, 80.0, 100);
     ui.draw_circle(r.w - 60.0, 50.0, 24.0, Some(sealkit.rgb(0xe9b95c)));
@@ -312,6 +394,14 @@ func paint(ui: &mut sealkit.Ui, a: &mut App) {
 }
 
 func view(ui: &mut sealkit.Ui, a: &mut App, pages: &Vec[Page]) {
+    ui.inspector();
+    if ui.shortcut("ctrl+k") {
+        a.palette = true;
+    }
+    all = pages.map(func(p: &Page) -> sealkit.Command { return sealkit.command(p.name, "", p.icon); });
+    if let Some(k) = ui.palette(&mut a.palette, &all) {
+        a.page = k;
+    }
     ui.menu_bar();
     if ui.menu("File") {
         ui.menu_item("New", "ctrl+n", sealkit.Icon.File);
@@ -326,6 +416,13 @@ func view(ui: &mut sealkit.Ui, a: &mut App, pages: &Vec[Page]) {
         dark = ui.is_dark();
         if ui.menu_item("Dark", "ctrl+d", checked: if dark { 1 } else { 0 }) {
             ui.set_dark(!dark);
+        }
+        for i, name in ["Sea", "Moss", "Berry", "Black and white"] {
+            if ui.menu_item(name, checked: if a.accent == i { 1 } else { 0 }) {
+                a.accent = i;
+                look = if dark { sealkit.dark() } else { sealkit.light() };
+                ui.set_theme(match i { 0 => look, 1 => sealkit.with_accent(look, sealkit.rgb(0x3f8f4f)), 2 => sealkit.with_accent(look, sealkit.rgb(0xb03070)), _ => sealkit.strong(dark) });
+            }
         }
         if ui.menu_item("Grid", checked: if a.grid { 1 } else { 0 }) {
             a.grid = !a.grid;
@@ -355,8 +452,10 @@ func view(ui: &mut sealkit.Ui, a: &mut App, pages: &Vec[Page]) {
         1 => { fields(ui, a); }
         2 => { pickers(ui, a); }
         3 => { rows(ui, a); }
-        4 => { charts(ui, a); }
-        5 => { paint(ui, a); }
+        4 => { tiles(ui, a); }
+        5 => { texts(ui); }
+        6 => { charts(ui, a); }
+        7 => { paint(ui, a); }
         _ => { icons_page(ui); }
     }
     ui.end();
@@ -366,7 +465,8 @@ func view(ui: &mut sealkit.Ui, a: &mut App, pages: &Vec[Page]) {
 func main() {
     pages = Vec.from([
         Page { name: "Basics", icon: sealkit.Icon.Home }, Page { name: "Fields", icon: sealkit.Icon.Edit }, Page { name: "Pickers", icon: sealkit.Icon.Calendar },
-        Page { name: "Rows", icon: sealkit.Icon.List }, Page { name: "Charts", icon: sealkit.Icon.Chart }, Page { name: "Drawing", icon: sealkit.Icon.Image }, Page { name: "Icons", icon: sealkit.Icon.Star },
+        Page { name: "Rows", icon: sealkit.Icon.List }, Page { name: "Tiles", icon: sealkit.Icon.Grid }, Page { name: "Texts", icon: sealkit.Icon.File },
+        Page { name: "Charts", icon: sealkit.Icon.Chart }, Page { name: "Drawing", icon: sealkit.Icon.Image }, Page { name: "Icons", icon: sealkit.Icon.Star },
     ]);
     mut a = new();
     if arg_count() < 2 {

@@ -1,0 +1,364 @@
+// a small editor for nili and markdown: tabs, colors, a search, and a list of everything on ctrl+k
+//     nili run examples/editor.nili [files]
+// with --picture and a file name it makes a picture and stops
+import sealkit;
+import std.fs;
+
+struct Doc {
+    id: int,
+    // empty while it was never saved
+    path: String,
+    name: String,
+    text: String,
+    dirty: bool = false,
+    at: (int, int) = (0, 0),
+    // the colors are made again when the text changes
+    marks: Vec[sealkit.Mark] = Vec.new(),
+    stale: bool = true,
+    dark: bool = false,
+}
+
+struct Editor {
+    docs: Vec[Doc] = Vec.new(),
+    open: int = 0,
+    made: int = 0,
+    palette: bool = false,
+    finding: bool = false,
+    find: String = String.new(),
+    focus_find: bool = false,
+    preview: bool = true,
+    closing: int = -1,
+    asking: bool = false,
+}
+
+WORDS = ["func", "pub", "struct", "enum", "impl", "trait", "import", "mut", "if", "else", "while", "for", "in", "return", "match", "break", "continue", "true", "false", "let", "self", "as", "type", "extern", "ikwid", "undo", "defer"];
+
+func is_word(it: str) -> bool {
+    for w in WORDS {
+        if w == it {
+            return true;
+        }
+    }
+    return false;
+}
+
+func is_letter(b: int) -> bool {
+    return (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95 || b >= 128;
+}
+
+// the colors of a program: words of the language, types, numbers, texts and comments
+func colors(text: str, dark: bool) -> Vec[sealkit.Mark] {
+    word = sealkit.rgb(if dark { 0x7cc4ff } else { 0x1565a8 });
+    kind = sealkit.rgb(if dark { 0x8fdcc2 } else { 0x0b7a5e });
+    string = sealkit.rgb(if dark { 0xf0b88a } else { 0xa84a12 });
+    number = sealkit.rgb(if dark { 0xd9b3ff } else { 0x7a3fb0 });
+    faint = sealkit.rgb(if dark { 0x7f93a3 } else { 0x6b7f8e });
+    b = text.bytes();
+    end = len(b);
+    mut out: Vec[sealkit.Mark] = Vec.new();
+    mut i = 0;
+    while i < end {
+        c = int(b[i]);
+        from = i;
+        if c == 47 && i + 1 < end && int(b[i + 1]) == 47 {
+            while i < end && int(b[i]) != 10 {
+                i += 1;
+            }
+            out.push(sealkit.Mark { from, to: i, color: faint });
+        } else if c == 34 {
+            i += 1;
+            while i < end && int(b[i]) != 34 && int(b[i]) != 10 {
+                i += if int(b[i]) == 92 { 2 } else { 1 };
+            }
+            i = min(end, i + 1);
+            out.push(sealkit.Mark { from, to: i, color: string });
+        } else if is_letter(c) {
+            while i < end && is_letter(int(b[i])) {
+                i += 1;
+            }
+            it = text.slice(from, i);
+            if c >= 48 && c <= 57 {
+                out.push(sealkit.Mark { from, to: i, color: number });
+            } else if is_word(it) {
+                out.push(sealkit.Mark { from, to: i, color: word });
+            } else if c >= 65 && c <= 90 {
+                out.push(sealkit.Mark { from, to: i, color: kind });
+            }
+        } else {
+            i += 1;
+        }
+    }
+    return out;
+}
+
+func name_of(path: str) -> String {
+    mut parts = path.replace("\\", "/").split("/");
+    return parts.pop().unwrap();
+}
+
+func add(e: &mut Editor, path: str, text: str) {
+    mut have = -1;
+    for i, d in &e.docs {
+        if len(path) > 0 && d.path == path {
+            have = i;
+        }
+    }
+    if have >= 0 {
+        e.open = have;
+        return;
+    }
+    e.made += 1;
+    name = if len(path) > 0 { name_of(path) } else { f"new {e.made}.nili" };
+    e.docs.push(Doc { id: e.made, path: String.from(path), name, text: String.from(text) });
+    e.open = len(e.docs) - 1;
+}
+
+func open_file(ui: &mut sealkit.Ui, e: &mut Editor, path: str) {
+    match read_file(path) {
+        Ok(text) => { add(e, path, text); }
+        Err(why) => { ui.toast(f"Could not open {path}: {why}", sealkit.Tone.Danger); }
+    }
+}
+
+// into a second file first, so a full disk doesn't cost what was there
+func write(ui: &mut sealkit.Ui, d: &mut Doc) {
+    next = f"{d.path}.new";
+    if write_file(next, d.text).is_ok() && fs.rename(next, d.path).is_ok() {
+        d.dirty = false;
+        d.name = name_of(d.path);
+    } else {
+        ui.toast(f"Could not save {d.path}", sealkit.Tone.Danger);
+    }
+}
+
+func save(ui: &mut sealkit.Ui, e: &mut Editor) {
+    if len(e.docs) == 0 {
+        return;
+    }
+    if len(e.docs[e.open].path) == 0 {
+        ui.ask_save("save", &Vec.from(["Everything: *"]), e.docs[e.open].name);
+    } else {
+        write(ui, &mut e.docs[e.open]);
+    }
+}
+
+func close(e: &mut Editor, k: int) {
+    if e.docs[k].dirty && !e.asking {
+        e.closing = k;
+        e.asking = true;
+        return;
+    }
+    e.docs.remove(k);
+    if e.open >= k && e.open > 0 {
+        e.open -= 1;
+    }
+}
+
+// the next place of what is looked for, around the end of the text
+func find_next(ui: &mut sealkit.Ui, e: &mut Editor, from: int) -> bool {
+    text = &e.docs[e.open].text;
+    if len(e.find) == 0 {
+        return false;
+    }
+    low = text.to_lower();
+    look = e.find.to_lower();
+    // a few letters change their length when they get small, those texts are searched as they are
+    same = len(low) == len(*text);
+    all = if same { low } else { text.clone() };
+    want = if same { look } else { e.find.clone() };
+    start = min(from, len(all));
+    mut at = -1;
+    if let Some(k) = all.slice(start, len(all)).find(want) {
+        at = start + k;
+    } else if let Some(k) = all.find(want) {
+        at = k;
+    }
+    if at < 0 {
+        return false;
+    }
+    ui.select_text("Text", at, at + len(want));
+    return true;
+}
+
+func does(ui: &mut sealkit.Ui, e: &mut Editor, what: int) {
+    match what {
+        0 => { add(e, "", ""); }
+        1 => { ui.ask_open("open", &Vec.from(["Programs and texts: nili md txt", "Everything: *"]), many: true); }
+        2 => { save(ui, e); }
+        3 => {
+            if len(e.docs) > 0 {
+                close(e, e.open);
+            }
+        }
+        4 => {
+            e.finding = true;
+            e.focus_find = true;
+        }
+        5 => { e.preview = !e.preview; }
+        6 => {
+            dark = ui.is_dark();
+            ui.set_dark(!dark);
+        }
+        _ => { ui.quit(); }
+    }
+}
+
+func view(ui: &mut sealkit.Ui, e: &mut Editor) {
+    commands = Vec.from([
+        sealkit.command("New file", "ctrl+n", sealkit.Icon.File),
+        sealkit.command("Open a file", "ctrl+o", sealkit.Icon.Open),
+        sealkit.command("Save", "ctrl+s", sealkit.Icon.Save),
+        sealkit.command("Close the file", "ctrl+w", sealkit.Icon.Close),
+        sealkit.command("Find in the text", "ctrl+f", sealkit.Icon.Search),
+        sealkit.command("Show or hide the preview", "ctrl+p", sealkit.Icon.Eye),
+        sealkit.command("Dark or light", "ctrl+d", sealkit.Icon.Moon),
+        sealkit.command("Quit", "ctrl+q", sealkit.Icon.Power),
+    ]);
+    for i, c in &commands {
+        if ui.shortcut(c.keys) {
+            does(ui, e, i);
+        }
+    }
+    if ui.shortcut("ctrl+k") {
+        e.palette = true;
+    }
+    if let Some(k) = ui.palette(&mut e.palette, &commands) {
+        does(ui, e, k);
+    }
+    if let Some(files) = ui.chosen("open") {
+        for f in &files {
+            open_file(ui, e, f);
+        }
+    }
+    if let Some(files) = ui.chosen("save") {
+        if len(files) > 0 && len(e.docs) > 0 {
+            e.docs[e.open].path = files[0].clone();
+            write(ui, &mut e.docs[e.open]);
+        }
+    }
+    ui.column(gap: 0, grow: 1);
+    if len(e.docs) == 0 {
+        ui.empty(sealkit.Icon.Seal, "Nothing is open", "Drop a file here, or press ctrl+k to see what this editor can do.");
+        ui.row();
+        if ui.button("New file", kind: sealkit.Kind.Primary) {
+            does(ui, e, 0);
+        }
+        if ui.button("Open a file") {
+            does(ui, e, 1);
+        }
+        ui.end();
+        ui.end();
+    } else {
+        text_view(ui, e);
+    }
+    ui.end();
+    for f in ui.dropped_files() {
+        open_file(ui, e, f);
+    }
+    if e.closing >= 0 && e.closing < len(e.docs) {
+        name = e.docs[e.closing].name.clone();
+        if let Some(yes) = ui.confirm(f"Close {name}?", "What was changed in it is not saved.", &mut e.asking, "Close it", danger: true) {
+            if yes {
+                e.docs[e.closing].dirty = false;
+                close(e, e.closing);
+            }
+            e.closing = -1;
+        }
+    }
+}
+
+func text_view(ui: &mut sealkit.Ui, e: &mut Editor) {
+    names = e.docs.map(func(d: &Doc) -> String { return if d.dirty { f"{d.name} *" } else { d.name.clone() }; });
+    ui.row(pad: 6, look: sealkit.Look.Panel);
+    ui.tabs("Files", &mut e.open, &names, closable: true);
+    ui.push();
+    ui.next_is(tip: "ctrl+k");
+    if ui.icon_button(sealkit.Icon.Menu, "Everything it can do") {
+        e.palette = true;
+    }
+    ui.end();
+    shut = ui.closed_tab();
+    if e.finding {
+        ui.row(pad: 8, gap: 8, look: sealkit.Look.Panel);
+        ui.next_is(focus: e.focus_find, width: 280);
+        e.focus_find = false;
+        ui.search("Find", &mut e.find);
+        go = ui.entered();
+        if ui.button("Next", small: true) || go {
+            let (_, after) = e.docs[e.open].at;
+            if !find_next(ui, e, after) {
+                ui.toast("It isn't in this file");
+            }
+        }
+        ui.push();
+        if ui.icon_button(sealkit.Icon.Close, "Close the search", small: true) {
+            e.finding = false;
+        }
+        ui.end();
+    }
+    i = e.open;
+    dark = ui.is_dark();
+    code = e.docs[i].name.ends_with(".nili");
+    if e.docs[i].stale || e.docs[i].dark != dark {
+        e.docs[i].marks = if code { colors(e.docs[i].text, dark) } else { Vec.new() };
+        e.docs[i].stale = false;
+        e.docs[i].dark = dark;
+    }
+    shown = e.preview && e.docs[i].name.ends_with(".md");
+    if shown {
+        ui.split("preview", 420);
+    }
+    marks = e.docs[i].marks.clone();
+    ui.next_is(key: f"text {e.docs[i].id}");
+    ui.column(pad: 8, grow: 1);
+    if ui.area("Text", &mut e.docs[i].text, grow: 1, code: true, wrap: !code, numbers: true, marks: &marks) {
+        e.docs[i].dirty = true;
+        e.docs[i].stale = true;
+    }
+    e.docs[i].at = ui.selection("Text");
+    ui.end();
+    if shown {
+        ui.split_next();
+        ui.scroll("shown", pad: 20, look: sealkit.Look.Panel);
+        ui.markdown("preview", e.docs[i].text);
+        ui.end();
+        ui.split_end();
+    }
+    let (from, to) = e.docs[i].at;
+    ui.row(pad: 6, look: sealkit.Look.Panel);
+    before = e.docs[i].text.slice(0, from);
+    line = len(before.split("\n"));
+    place = if to > from { f"line {line}, {to - from} bytes picked" } else { f"line {line}" };
+    ui.label(place, size: 12, tone: sealkit.Tone.Quiet);
+    ui.end();
+    if shut >= 0 {
+        close(e, shut);
+    }
+}
+
+func main() {
+    mut e = Editor {};
+    mut picture = String.new();
+    mut files: Vec[String] = Vec.new();
+    for i in 1..arg_count() {
+        if arg(i) == "--picture" && i + 1 < arg_count() {
+            picture = String.from(arg(i + 1));
+            break;
+        }
+        files.push(String.from(arg(i)));
+    }
+    mut ui = if len(picture) > 0 { sealkit.headless(1000, 620) } else { sealkit.open("Editor", 1000, 620, remember: "sealkit-editor") };
+    for f in &files {
+        open_file(&mut ui, &mut e, f);
+    }
+    mut n = 0;
+    while ui.frame() {
+        view(&mut ui, &mut e);
+        n += 1;
+        if len(picture) > 0 && n > 6 {
+            ui.frame();
+            ui.picture_to(picture).unwrap();
+            return;
+        }
+    }
+}

@@ -1,0 +1,18 @@
+// the smallest one: a window with a field and a button.   nili run examples/hello.nili
+import sealkit;
+
+func main() {
+    mut ui = sealkit.open("Seals", 420, 240);
+    mut count = 0;
+    mut name = String.from("Nili");
+    while ui.frame() {
+        ui.column(pad: 20, gap: 12);
+        ui.heading("How many seals?");
+        ui.field("Name", &mut name);
+        if ui.button("One more", kind: sealkit.Kind.Primary, icon: sealkit.Icon.Plus) {
+            count += 1;
+        }
+        ui.label(f"{name} saw {count} seals");
+        ui.end();
+    }
+}

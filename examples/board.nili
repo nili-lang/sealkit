@@ -1,0 +1,191 @@
+// cards that are dragged from one list to another.   nili run examples/board.nili
+// with a file name it makes a picture and stops
+import sealkit;
+
+struct Card {
+    id: int,
+    text: String,
+    tags: Vec[String],
+    list: int,
+}
+
+struct Board {
+    cards: Vec[Card],
+    next: int,
+    writing: int = -1,
+    text: String = String.new(),
+    editing: int = -1,
+    open: bool = false,
+}
+
+LISTS = ["To do", "Doing", "Done"];
+TAGS = ["fish", "ice", "swimming", "sleep"];
+
+func card(id: int, list: int, text: str, tags: &Vec[str]) -> Card {
+    return Card { id, list, text: String.from(text), tags: tags.map(func(t: &str) -> String { return String.from(*t); }) };
+}
+
+func new() -> Board {
+    return Board { next: 100, cards: Vec.from([
+        card(1, 0, "Find a new hole in the ice before the old one closes", &Vec.from(["ice"])),
+        card(2, 0, "Ask the others where the herring went", &Vec.from(["fish"])),
+        card(3, 0, "Learn to swim backwards", &Vec.from(["swimming"])),
+        card(4, 1, "Hold the breath for twenty minutes", &Vec.from(["swimming", "sleep"])),
+        card(5, 2, "Eat", &Vec.from(["fish"])),
+        card(6, 2, "Lie in the sun", &Vec.from(["sleep"])),
+    ]) };
+}
+
+func tone_of(tag: str) -> sealkit.Tone {
+    return match tag { "fish" => sealkit.Tone.Good, "ice" => sealkit.Tone.Accent, "swimming" => sealkit.Tone.Warning, _ => sealkit.Tone.Quiet };
+}
+
+// puts a card in front of another one, or at the end of a list when before is 0
+func move_card(b: &mut Board, id: int, list: int, before: int) {
+    if id == before {
+        return;
+    }
+    mut from = -1;
+    for i, c in &b.cards {
+        if c.id == id {
+            from = i;
+        }
+    }
+    if from < 0 {
+        return;
+    }
+    mut one = b.cards.remove(from);
+    one.list = list;
+    mut to = len(b.cards);
+    for i, c in &b.cards {
+        if before != 0 && c.id == before {
+            to = i;
+        }
+    }
+    b.cards.insert(to, one);
+}
+
+func view(ui: &mut sealkit.Ui, b: &mut Board) {
+    // what was dropped is moved after the lists are built, so they stay as they are while they are gone through
+    mut moved = 0;
+    mut to = 0;
+    mut before = 0;
+    mut picked = 0;
+    ui.row(pad: 16, gap: 14, grow: 1, align: sealkit.Align.Start);
+    for k, name in LISTS {
+        ui.next_is(key: name);
+        ui.column(pad: 12, gap: 10, grow: 1, look: sealkit.Look.Panel);
+        ui.row();
+        mut n = 0;
+        for c in &b.cards {
+            n += if c.list == k { 1 } else { 0 };
+        }
+        ui.heading(name, 3);
+        ui.badge(to_string(n), sealkit.Tone.Quiet);
+        ui.push();
+        ui.next_is(tip: "A new card");
+        if ui.icon_button(sealkit.Icon.Plus, f"New in {name}", small: true) {
+            b.writing = k;
+            b.text = String.new();
+        }
+        ui.end();
+        if b.writing == k {
+            ui.next_is(focus: true);
+            ui.field("New card", &mut b.text, "What is it about?");
+            if ui.entered() && len(b.text.trim()) > 0 {
+                b.cards.push(Card { id: b.next, text: String.from(b.text.trim()), tags: Vec.new(), list: k });
+                b.next += 1;
+                b.writing = -1;
+            }
+        }
+        for c in &b.cards {
+            if c.list != k {
+                continue;
+            }
+            ui.next_is(key: to_string(c.id));
+            ui.column(pad: 12, gap: 8, look: sealkit.Look.Card);
+            ui.label(c.text);
+            if len(c.tags) > 0 {
+                ui.row(gap: 6, wrap: true);
+                for t in &c.tags {
+                    ui.badge(t, tone_of(t));
+                }
+                ui.end();
+            }
+            ui.end();
+            if ui.clicked() {
+                picked = c.id;
+            }
+            ui.draggable(to_string(c.id));
+            if let Some(what) = ui.dropped() {
+                moved = parse_int(what).unwrap_or(0);
+                to = k;
+                before = c.id;
+            }
+        }
+        // the room under the cards takes one too
+        ui.next_is(key: "rest");
+        ui.column(grow: 1);
+        ui.space(40);
+        ui.end();
+        if let Some(what) = ui.dropped() {
+            moved = parse_int(what).unwrap_or(0);
+            to = k;
+        }
+        ui.end();
+    }
+    ui.end();
+    if picked != 0 {
+        b.editing = picked;
+        b.open = true;
+    }
+    if moved != 0 {
+        move_card(b, moved, to, before);
+    }
+    edit(ui, b);
+}
+
+func edit(ui: &mut sealkit.Ui, b: &mut Board) {
+    mut at = -1;
+    for i, c in &b.cards {
+        if c.id == b.editing {
+            at = i;
+        }
+    }
+    if at < 0 {
+        return;
+    }
+    if ui.dialog("Card", &mut b.open) {
+        ui.area("Text", &mut b.cards[at].text, height: 90);
+        ui.tags("Tags", &mut b.cards[at].tags, &Vec.from(TAGS));
+        ui.row();
+        if ui.button("Delete", kind: sealkit.Kind.Danger, icon: sealkit.Icon.Trash) {
+            b.cards.remove(at);
+            b.open = false;
+        }
+        ui.push();
+        if ui.button("Done", kind: sealkit.Kind.Primary) {
+            b.open = false;
+        }
+        ui.end();
+        ui.end();
+    }
+}
+
+func main() {
+    mut b = new();
+    if arg_count() > 1 {
+        mut ui = sealkit.headless(900, 480);
+        for _ in 0..5 {
+            ui.frame();
+            view(&mut ui, &mut b);
+        }
+        ui.frame();
+        ui.picture_to(arg(1)).unwrap();
+        return;
+    }
+    mut ui = sealkit.open("Board", 900, 480, remember: "sealkit-board");
+    while ui.frame() {
+        view(&mut ui, &mut b);
+    }
+}
